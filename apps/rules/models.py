@@ -1,0 +1,126 @@
+"""The official texts: source > edition (version) > article, and interpretations."""
+
+from __future__ import annotations
+
+from django.db import models
+from django.db.models import Q
+
+LANGUAGES = [("en", "English"), ("fr", "Français"), ("nl", "Nederlands")]
+
+
+class RuleSource(models.Model):
+    """Who publishes the rules (World Aquatics, the Belgian federation…)."""
+
+    name = models.CharField(max_length=120, unique=True)
+    slug = models.SlugField(max_length=60, unique=True)
+    organisation = models.CharField(max_length=120, blank=True)
+    #: Lower comes first when several sources answer the same question.
+    priority = models.PositiveSmallIntegerField(default=100)
+
+    class Meta:
+        ordering = ["priority", "name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class RuleVersion(models.Model):
+    IMPORTING = "importing"
+    READY = "ready"
+    FAILED = "failed"
+    STATES = [(IMPORTING, "importing"), (READY, "ready"), (FAILED, "failed")]
+
+    source = models.ForeignKey(
+        RuleSource, on_delete=models.PROTECT, related_name="versions"
+    )
+    edition = models.CharField(max_length=60)
+    language = models.CharField(max_length=2, choices=LANGUAGES)
+    valid_from = models.DateField(null=True, blank=True)
+    valid_to = models.DateField(null=True, blank=True)
+    #: The imported file (private, never served).
+    file = models.FileField(upload_to="rules/", blank=True)
+    file_name = models.CharField(max_length=255, blank=True)
+    sha256 = models.CharField(max_length=64, blank=True)
+    state = models.CharField(max_length=10, choices=STATES, default=IMPORTING)
+    error = models.CharField(max_length=500, blank=True)
+    #: Only active versions are searched. An import stays inactive until reviewed.
+    active = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["source", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source", "language", "edition"], name="version_unique"
+            ),
+            models.UniqueConstraint(
+                fields=["source", "language"],
+                condition=Q(active=True),
+                name="version_one_active",
+            ),
+            models.CheckConstraint(
+                condition=Q(active=False) | Q(state="ready"),
+                name="version_active_is_ready",
+            ),
+            models.CheckConstraint(
+                condition=Q(valid_to__isnull=True)
+                | Q(valid_from__isnull=True)
+                | Q(valid_to__gte=models.F("valid_from")),
+                name="version_dates_in_order",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.source} {self.edition} ({self.language})"
+
+
+class RuleArticle(models.Model):
+    """One numbered article, with the exact official text."""
+
+    version = models.ForeignKey(
+        RuleVersion, on_delete=models.CASCADE, related_name="articles"
+    )
+    #: As printed (« 21.3 », « WP 21.3 »).
+    number = models.CharField(max_length=40)
+    title = models.CharField(max_length=300, blank=True)
+    section = models.CharField(max_length=300, blank=True)
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="children",
+    )
+    #: Order in the document.
+    position = models.PositiveIntegerField()
+    text = models.TextField()
+
+    class Meta:
+        ordering = ["version", "position"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["version", "number"], name="article_number_unique"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.number} {self.title}".strip()
+
+
+class Interpretation(models.Model):
+    """An official interpretation or a worked case about an article."""
+
+    article = models.ForeignKey(
+        RuleArticle, on_delete=models.CASCADE, related_name="interpretations"
+    )
+    title = models.CharField(max_length=200)
+    text = models.TextField()
+    origin = models.CharField(max_length=200, blank=True)
+    date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["article", "-date", "pk"]
+
+    def __str__(self) -> str:
+        return self.title
