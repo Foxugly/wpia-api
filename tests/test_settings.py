@@ -128,8 +128,9 @@ def test_no_redis_url_keeps_locmem_cache():
     assert out["cache"] == "django.core.cache.backends.locmem.LocMemCache"
 
 
-def test_admin_app_not_installed():
-    assert "django.contrib.admin" not in _ok()["apps"]
+def test_django_admin_is_local_only():
+    assert "django.contrib.admin" in _ok()["apps"]
+    assert "django.contrib.admin" not in _ok(**_PROD)["apps"]
 
 
 def test_prod_requires_redis_url_for_the_shared_throttle_cache():

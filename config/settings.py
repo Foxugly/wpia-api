@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+    "django.contrib.postgres",
     "django.contrib.staticfiles",
     "corsheaders",
     "rest_framework",
@@ -77,7 +78,13 @@ INSTALLED_APPS = [
     "apps.api_auth",
     "apps.api",
     "apps.ai",
+    "apps.rules",
+    "apps.search",
+    "apps.chat",
 ]
+if DEBUG:
+    # Local convenience only: production is administered from the SPA (TOTP).
+    INSTALLED_APPS.insert(0, "django.contrib.admin")
 
 AUTH_USER_MODEL = "accounts.User"
 
