@@ -1,0 +1,8 @@
+WPIA: uw uitnodiging
+Hallo,
+
+U bent uitgenodigd om WPIA te gebruiken, de assistent voor het waterpoloreglement.
+Open deze link om uw wachtwoord te kiezen en uw account te activeren:
+{{ link }}
+
+Verwachtte u dit bericht niet, dan mag u het negeren.

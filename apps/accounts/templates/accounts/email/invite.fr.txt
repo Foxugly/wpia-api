@@ -1,0 +1,8 @@
+WPIA : votre invitation
+Bonjour,
+
+Nous vous invitons à utiliser WPIA, l'assistant sur le règlement du water-polo.
+Pour choisir votre mot de passe et activer votre compte, ouvrez ce lien :
+{{ link }}
+
+Si vous ne vous attendiez pas à ce message, ignorez-le.

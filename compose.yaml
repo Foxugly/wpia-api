@@ -1,0 +1,15 @@
+# Local PostgreSQL 16 + pgvector (tests and development). Local-only password.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: wpia
+      POSTGRES_PASSWORD: wpia
+      POSTGRES_DB: wpia
+    ports:
+      - "127.0.0.1:5433:5432"
+    mem_limit: 512m
+    volumes:
+      - wpia-db:/var/lib/postgresql/data
+volumes:
+  wpia-db:

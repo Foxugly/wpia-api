@@ -1,0 +1,8 @@
+WPIA: il tuo invito
+Buongiorno,
+
+Ti invitiamo a usare WPIA, l'assistente sul regolamento della pallanuoto.
+Per scegliere la password e attivare l'account, apri questo link:
+{{ link }}
+
+Se non ti aspettavi questo messaggio, ignoralo.

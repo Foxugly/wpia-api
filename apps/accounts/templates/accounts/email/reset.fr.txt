@@ -1,0 +1,7 @@
+WPIA : réinitialisation du mot de passe
+Bonjour,
+
+Pour choisir un nouveau mot de passe, ouvrez ce lien :
+{{ link }}
+
+Si vous n'avez rien demandé, ignorez ce message : votre mot de passe ne change pas.

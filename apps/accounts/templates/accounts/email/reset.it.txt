@@ -1,0 +1,7 @@
+WPIA: reimpostazione della password
+Buongiorno,
+
+Per scegliere una nuova password, apri questo link:
+{{ link }}
+
+Se non hai chiesto nulla, ignora questo messaggio: la password non cambia.

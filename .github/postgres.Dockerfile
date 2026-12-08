@@ -1,0 +1,3 @@
+# CI database: the fleet's PostgreSQL image + pgvector (cached by ci.yml).
+FROM public.ecr.aws/docker/library/postgres:16
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-16-pgvector

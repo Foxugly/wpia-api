@@ -1,0 +1,7 @@
+WPIA: restablecer la contraseña
+Hola:
+
+Para elegir una nueva contraseña, abre este enlace:
+{{ link }}
+
+Si no has pedido nada, ignora este mensaje: tu contraseña no cambia.

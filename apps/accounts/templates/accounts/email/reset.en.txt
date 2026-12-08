@@ -1,0 +1,7 @@
+WPIA: reset your password
+Hello,
+
+To choose a new password, open this link:
+{{ link }}
+
+If you did not ask for this, ignore this message: your password does not change.

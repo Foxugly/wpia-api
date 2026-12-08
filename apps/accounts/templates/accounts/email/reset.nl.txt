@@ -1,0 +1,7 @@
+WPIA: wachtwoord opnieuw instellen
+Hallo,
+
+Open deze link om een nieuw wachtwoord te kiezen:
+{{ link }}
+
+Hebt u niets gevraagd, negeer dan dit bericht: uw wachtwoord blijft ongewijzigd.
