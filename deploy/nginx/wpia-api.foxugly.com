@@ -75,6 +75,18 @@ server {
         proxy_redirect off;
     }
 
+    # « Rejouer la question »: a whole answer, waited for by the superadmin.
+    location = /api/v1/admin/replay/ {
+        proxy_read_timeout 180s;
+
+        proxy_pass http://127.0.0.1:8016;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+    }
+
     # Rulebook import and its preview: the app caps a file at 30 MB.
     location ~ ^/api/v1/admin/versions/(preview/)?$ {
         client_max_body_size 31m;

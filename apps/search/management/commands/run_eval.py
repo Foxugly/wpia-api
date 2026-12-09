@@ -1,6 +1,8 @@
 """Search regression check: known questions, the articles they need, and how far.
 
 Run on the box after an import or a search change (README, « Évaluer la recherche »).
+`--from-db` adds the questions saved from the administration (« Ajouter au jeu de
+test », `EvalCase`): the file stays as it is.
 Without embeddings (CI, `--rules`), only the words and numbers are measured."""
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from apps.rules.models import RuleArticle, RuleSource, RuleVersion
 from apps.rules.services import import_rules
 from apps.rules.tree import reader
 from apps.search import search as searching
-from apps.search.models import Chunk
+from apps.search.models import Chunk, EvalCase
 from apps.search.search import (
     Hit,
     counterparts,
@@ -114,6 +116,18 @@ def load_cases(path: Path) -> list[Case]:
         }
         out.append(Case(row["question"], expected, row.get("language") or "?"))
     return out
+
+
+def db_cases() -> list[Case]:
+    """The questions saved from the administration, the oldest first."""
+    return [
+        Case(
+            row.question,
+            {key: [str(n) for n in numbers] for key, numbers in row.articles.items()},
+            row.language or "?",
+        )
+        for row in EvalCase.objects.order_by("created_at", "pk")
+    ]
 
 
 @dataclass
@@ -207,6 +221,12 @@ class Command(BaseCommand):
         )
         parser.add_argument("--user", help="e-mail the paid calls are counted on")
         parser.add_argument(
+            "--from-db",
+            dest="from_db",
+            action="store_true",
+            help="add the questions saved from the administration (EvalCase)",
+        )
+        parser.add_argument(
             "--source",
             type=_alias,
             action="append",
@@ -246,6 +266,8 @@ class Command(BaseCommand):
         if opts["rules"] and opts["answers"]:
             raise CommandError("--answers works on the rules in force only")
         cases = load_cases(opts["questions"])
+        if opts["from_db"]:
+            cases += db_cases()
         aliases = dict(opts["source"])
         user = None
         if opts["answers"]:

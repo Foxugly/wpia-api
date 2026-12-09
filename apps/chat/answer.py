@@ -95,7 +95,7 @@ CACHED_SYSTEM = [
 Event = tuple[str, dict[str, Any]]
 
 
-def _find(question: str, previous: str, user: Any, asked: Message) -> list[Hit]:
+def _find(question: str, previous: str, user: Any, asked: Message | None) -> list[Hit]:
     hits = search(question, user=user, asked=asked)
     if previous:
         # « et pour le gardien ? » only makes sense after the question before it.
@@ -229,8 +229,9 @@ class _Citations:
                     out.append(number)
         return out
 
-    def save(self, message: Message) -> None:
-        MessageCitation.objects.bulk_create(
+    def rows(self, message: Message | None = None) -> list[MessageCitation]:
+        """The citations, unsaved."""
+        return [
             MessageCitation(
                 message=message,
                 article=None if block.interpretation else block.article,
@@ -240,7 +241,10 @@ class _Citations:
                 quote=quote,
             )
             for position, (block, quote) in enumerate(self.found.values(), 1)
-        )
+        ]
+
+    def save(self, message: Message) -> None:
+        MessageCitation.objects.bulk_create(self.rows(message))
 
 
 def _release_connection() -> None:
@@ -256,9 +260,11 @@ def _write(
     question: str,
     user: Any,
     citations: _Citations,
-    asked: Message,
+    asked: Message | None,
+    kind: str = "ask",
 ) -> Iterator[str]:
-    """The answer, piece by piece, with a [n] after each cited sentence."""
+    """The answer, piece by piece, with a [n] after each cited sentence (`kind`:
+    of its AIUsage row)."""
     content = [
         *map(_document, read),
         {"type": "text", "text": question},
@@ -267,7 +273,7 @@ def _write(
     messages = [*_history(earlier), {"role": "user", "content": content}]
     _release_connection()
     for event in stream(
-        system=CACHED_SYSTEM, messages=messages, user=user, kind="ask", asked=asked
+        system=CACHED_SYSTEM, messages=messages, user=user, kind=kind, asked=asked
     ):
         if event.type == "text":
             yield event.text
