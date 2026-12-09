@@ -56,4 +56,25 @@ class AIUsage(models.Model):
                 self.cache_read_tokens,
                 self.cache_write_tokens,
             )
+        adding = self._state.adding
         super().save(*args, **kwargs)
+        if adding and self.cost:
+            from apps.ai import alerts
+
+            alerts.check()
+
+
+class SpendAlert(models.Model):
+    """The day (UTC) today's AI cost crossed AI_DAILY_ALERT_USD and the
+    superadmins were told: one per day (apps.ai.alerts)."""
+
+    day = models.DateField(unique=True)
+    #: Today's cost when it was crossed, in USD.
+    total = models.DecimalField(max_digits=12, decimal_places=8)
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-day"]
+
+    def __str__(self) -> str:
+        return f"{self.day}: {self.total}"

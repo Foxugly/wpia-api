@@ -224,6 +224,9 @@ AI_PRICES = {
     "claude-opus-5-5": (4, 20, Decimal("0.2"), 5),
     "voyage-4-large": (Decimal("0.12"), 0, 0, 0),
 }
+#: When today's AI cost (UTC day, AI_PRICES) crosses this, the superadmins get
+#: one mail that day (apps.ai.alerts); 0 = off.
+AI_DAILY_ALERT_USD = Decimal(_env("AI_DAILY_ALERT_USD", "5"))
 #: Cosine distance beyond which a passage is off topic (set by run_eval).
 SEARCH_MAX_DISTANCE = float(_env("SEARCH_MAX_DISTANCE", "0.75"))
 #: Carrying an interpretation over (apps.rules.carry): an article of the new

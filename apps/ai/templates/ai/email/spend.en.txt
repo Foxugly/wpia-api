@@ -1,0 +1,12 @@
+WPIA: today's AI spend above {{ threshold }} USD
+Hello,
+
+Today's AI cost ({{ day }}, UTC) has reached {{ total }} USD, above the alert threshold of {{ threshold }} USD.
+
+Accounts costing the most today:
+{% for a in accounts %}- {{ a.email }}: {{ a.cost }} USD
+{% endfor %}
+Details on the Costs page:
+{{ link }}
+
+This message is sent once a day at most.
