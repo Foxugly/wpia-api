@@ -35,6 +35,27 @@ def whole_text(article: RuleArticle, included: Included | None = None) -> str:
     return "\n".join(lines).strip()
 
 
+def ancestors(article: RuleArticle) -> list[RuleArticle]:
+    """Its parents, from the chapter down to its own parent."""
+    out: list[RuleArticle] = []
+    while article.parent_id:
+        article = article.parent  # type: ignore[assignment]
+        out.append(article)
+    return out[::-1]
+
+
+def neighbours(article: RuleArticle) -> tuple[RuleArticle | None, RuleArticle | None]:
+    """The rules read before and after it, in the order of its version.
+
+    Included points are read with their rule: they are skipped, and one of them
+    leads around the rule it is included in."""
+    here = reader(article)
+    rules = RuleArticle.objects.filter(version=here.version_id, included=False)
+    previous = rules.filter(position__lt=here.position).order_by("-position")
+    following = rules.filter(position__gt=here.position).order_by("position")
+    return previous.first(), following.first()
+
+
 def reader(article: RuleArticle) -> RuleArticle:
     """The article read in its place: itself, or the rule it is included in."""
     while article.included and article.parent_id:
