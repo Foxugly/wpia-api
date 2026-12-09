@@ -134,3 +134,73 @@ def test_only_the_superadmin_includes_or_dissociates(version) -> None:
     assert response.json()["included"] is False
     point.refresh_from_db()
     assert point.included is False
+
+
+def nav(version, number) -> dict:
+    api = client_for(make_user(f"{number}@x.be"))
+    body = api.get(f"{API}articles/{art(version, number).pk}/").json()
+
+    def num(link):
+        return link and link["number"]
+
+    return {
+        "ancestors": [a["number"] for a in body["ancestors"]],
+        "previous": num(body["previous"]),
+        "next": num(body["next"]),
+    }
+
+
+def test_the_article_page_knows_its_place_in_the_rulebook(version) -> None:
+    assert nav(version, "2") == {"ancestors": [], "previous": None, "next": "2.2"}
+    assert nav(version, "2.2.2") == {
+        "ancestors": ["2", "2.2"],
+        "previous": "2.2",
+        "next": "2.2.3",  # its included points are read with it
+    }
+    assert nav(version, "2.2.3") == {
+        "ancestors": ["2", "2.2"],
+        "previous": "2.2.2",
+        "next": None,
+    }
+
+
+def test_an_included_point_leads_around_its_rule(version) -> None:
+    assert nav(version, "2.2.2.2.1") == {
+        "ancestors": ["2", "2.2", "2.2.2", "2.2.2.2"],
+        "previous": "2.2",
+        "next": "2.2.3",
+    }
+
+
+def test_a_dissociated_point_takes_its_place_in_the_reading(version) -> None:
+    set_included(art(version, "2.2.2.2"), False)
+    assert nav(version, "2.2.2")["next"] == "2.2.2.2"
+    assert nav(version, "2.2.2.2") == {
+        "ancestors": ["2", "2.2", "2.2.2"],
+        "previous": "2.2.2",
+        "next": "2.2.3",
+    }
+
+
+def test_the_navigation_stays_within_the_version(version) -> None:
+    other = import_rules(
+        RuleSource.objects.create(slug="fina", name="Other"),
+        edition="2031",
+        language="en",
+        data=FOLDED.encode(),
+        name="y.md",
+    ).version
+    activate(other)
+    body = (
+        client_for(make_user("u@x.be"))
+        .get(f"{API}articles/{art(version, '2.2.3').pk}/")
+        .json()
+    )
+    assert body["next"] is None
+    assert body["previous"]["id"] == art(version, "2.2.2").pk
+    assert set(body["previous"]) == {"id", "number", "title"}
+    assert body["ancestors"][0] == {
+        "id": art(version, "2").pk,
+        "number": "2",
+        "title": art(version, "2").title,
+    }

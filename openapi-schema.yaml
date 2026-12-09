@@ -1710,17 +1710,51 @@ components:
           items:
             $ref: '#/components/schemas/SubArticle'
           readOnly: true
+        ancestors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArticleLink'
+          readOnly: true
+        previous:
+          allOf:
+          - $ref: '#/components/schemas/ArticleLink'
+          nullable: true
+          readOnly: true
+        next:
+          allOf:
+          - $ref: '#/components/schemas/ArticleLink'
+          nullable: true
+          readOnly: true
       required:
+      - ancestors
       - children
       - id
       - included
       - interpretations
+      - next
       - number
       - parent
+      - previous
       - section
       - text
       - title
       - version
+    ArticleLink:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - number
+      - title
     Ask:
       type: object
       properties:
