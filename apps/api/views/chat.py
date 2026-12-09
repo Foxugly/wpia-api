@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from datetime import date
 from typing import Any
 
 from django.db.models import QuerySet
@@ -17,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
 from apps.chat import quota, slots
 from apps.chat.answer import ask
@@ -91,8 +93,8 @@ def _mine(request: Request) -> QuerySet[Conversation]:
     return Conversation.objects.filter(user=request.user)
 
 
-def _frames(conversation: Conversation, question: str) -> Iterator[str]:
-    for kind, data in ask(conversation, question):
+def _frames(conversation: Conversation, question: str, day: date) -> Iterator[str]:
+    for kind, data in ask(conversation, question, day):
         if kind == "done":
             message = Message.objects.get(pk=data["message"])
             data = {"message": MessageSerializer(message).data}
@@ -127,17 +129,21 @@ class AskView(APIView):
         s = AskSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         question = s.validated_data["question"]
-        quota.check(request.user)
-        if pk := s.validated_data.get("conversation"):
-            conversation = get_object_or_404(_mine(request), pk=pk)
-            slot = slots.take(request.user)
-        else:
-            slot = slots.take(request.user)
+        pk = s.validated_data.get("conversation")
+        conversation = get_object_or_404(_mine(request), pk=pk) if pk else None
+        slot = slots.take(request.user)
+        try:
+            # Taken now: given back by `ask` only if the server fails.
+            day = quota.take(request.user)
+        except ServiceError:
+            slots.release(slot)
+            raise
+        if conversation is None:
             conversation = Conversation.objects.create(
                 user=request.user, title=" ".join(question.split())[:200]
             )
         response = _AskResponse(
-            _frames(conversation, question), content_type="text/event-stream"
+            _frames(conversation, question, day), content_type="text/event-stream"
         )
         response.slot = slot
         response["Cache-Control"] = "no-store"

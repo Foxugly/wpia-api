@@ -1,8 +1,8 @@
-"""Questions per day: the account's plan sets the limit, and a global cap guards
-the bill.
+"""Questions per day: the account's plan sets the limit, and a global cap on the
+free (default plan) accounts guards the bill.
 
-Only answered questions count: a failed one gives nothing and costs nothing.
-Two answers running at once (apps.chat.slots) can pass the limit by one."""
+A question is taken before Claude is called and given back only when the server
+fails: a reader who leaves before the end has had the answer and pays for it."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 
@@ -64,23 +65,37 @@ def status(user: Any) -> dict[str, Any]:
     }
 
 
-def check(user: Any) -> None:
-    """Before a question: refused when the account, or the site, is at its limit."""
-    limit = limit_of(user)
-    if limit is not None and used(user) >= limit:
-        raise ServiceError(
-            "quota_exceeded", "No questions left today for this account.", 429
-        )
-    cap = settings.ASK_DAILY_GLOBAL
-    if cap and not user.is_superuser:
-        total = DailyUsage.objects.filter(day=today()).aggregate(n=Sum("questions"))
-        if (total["n"] or 0) >= cap:
+def take(user: Any) -> date:
+    """Before a question: one more, or refused when the account (or the free
+    accounts together) are at their limit. Returns the day to `give_back` to."""
+    day, limit = today(), limit_of(user)
+    plan = None if user.is_superuser else plan_of(user)
+    free = plan is not None and plan.is_default
+    with transaction.atomic():
+        DailyUsage.objects.get_or_create(user=user, day=day)
+        # Locked: two answers at once cannot both take the last question.
+        row = DailyUsage.objects.select_for_update().get(user=user, day=day)
+        if limit is not None and row.questions >= limit:
             raise ServiceError(
-                "service_busy", "The assistant is at its limit for today.", 429
+                "quota_exceeded", "No questions left today for this account.", 429
             )
+        cap = settings.ASK_DAILY_GLOBAL
+        if free and cap:
+            total = DailyUsage.objects.filter(day=day, free=True).aggregate(
+                n=Sum("questions")
+            )
+            if (total["n"] or 0) >= cap:
+                raise ServiceError(
+                    "service_busy", "The assistant is at its limit for today.", 429
+                )
+        row.questions = F("questions") + 1
+        row.free = free
+        row.save(update_fields=["questions", "free"])
+    return day
 
 
-def count(user: Any) -> None:
-    """One more answered question; call it inside the transaction that saves it."""
-    row, _ = DailyUsage.objects.get_or_create(user=user, day=today())
-    DailyUsage.objects.filter(pk=row.pk).update(questions=F("questions") + 1)
+def give_back(user: Any, day: date) -> None:
+    """The server failed to answer: the question was not used."""
+    DailyUsage.objects.filter(user=user, day=day, questions__gt=0).update(
+        questions=F("questions") - 1
+    )

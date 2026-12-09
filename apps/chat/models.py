@@ -111,6 +111,8 @@ class DailyUsage(models.Model):
     )
     day = models.DateField()
     questions = models.PositiveIntegerField(default=0)
+    #: Counted under the default plan: only these count toward ASK_DAILY_GLOBAL.
+    free = models.BooleanField(default=True)
 
     class Meta:
         constraints = [

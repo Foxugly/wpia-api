@@ -14,7 +14,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Plan
-from apps.chat import quota
+from apps.chat import answer, quota
 from apps.chat.models import Conversation, DailyUsage
 from tests.factories import PWD, client_for, make_admin, make_user
 from tests.test_answer import claude, version  # noqa: F401
@@ -199,7 +199,7 @@ def test_a_failed_answer_does_not_count(version, claude) -> None:  # noqa: F811
     assert api.get(f"{API}usage/").json()["used"] == 0
 
 
-def test_the_global_cap_stops_everyone_but_the_superadmin(
+def test_the_global_cap_stops_only_the_free_accounts(
     version,  # noqa: F811
     settings,
 ) -> None:
@@ -209,7 +209,38 @@ def test_the_global_cap_stops_everyone_but_the_superadmin(
         f"{API}ask/", {"question": "x"}, format="json"
     )
     assert (response.status_code, response.json()["code"]) == (429, "service_busy")
+    # Paying accounts and the superadmin neither count nor wait.
+    pro = client_for(make_user("p@x.be", plan=_plan("Pro")))
+    ask(pro)
+    ask(pro)
     ask(client_for(make_admin()))
+
+
+def test_a_reader_who_leaves_still_uses_the_question(version) -> None:  # noqa: F811
+    user = make_user("u@x.be")
+    conversation = Conversation.objects.create(user=user)
+    day = quota.take(user)
+    events = answer.ask(conversation, "splashes", day)
+    next(events)
+    events.close()  # the reader left: the answer was (being) written
+    assert quota.used(user) == 1
+
+
+def test_a_server_failure_gives_the_question_back(version, claude) -> None:  # noqa: F811
+    user = make_user("u@x.be")
+    claude.error = RuntimeError("boom")
+    day = quota.take(user)
+    list(answer.ask(Conversation.objects.create(user=user), "splashes", day))
+    assert quota.used(user) == 0
+
+
+def test_a_refused_question_gives_the_slot_back(version) -> None:  # noqa: F811
+    Plan.objects.filter(name="Gratuit").update(daily_questions=0)
+    api = client_for(make_user("u@x.be"))
+    for _ in range(3):
+        response = api.post(f"{API}ask/", {"question": "x"}, format="json")
+        assert response.json()["code"] == "quota_exceeded"
+    assert not Conversation.objects.exists()
 
 
 def test_usage_says_when_the_count_resets(settings) -> None:

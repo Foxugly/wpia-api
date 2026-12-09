@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterator
+from datetime import date
 from typing import Any
 
 from django.db import connection, transaction
@@ -152,12 +153,16 @@ def _save(conversation: Conversation, text: str, citations: _Citations) -> Messa
         )
         citations.save(message)
         conversation.save(update_fields=["updated_at"])
-        quota.count(conversation.user)
     return message
 
 
-def ask(conversation: Conversation, question: str) -> Iterator[Event]:
-    """`delta`s, then `done`; or `error`, which leaves no trace of the question."""
+def ask(
+    conversation: Conversation, question: str, day: date | None = None
+) -> Iterator[Event]:
+    """`delta`s, then `done`; or `error`, which leaves no trace of the question.
+
+    `day`: the question was taken from the quota (apps.chat.quota) that day; a
+    server failure gives it back, a reader who leaves does not."""
     user = conversation.user
     earlier = list(conversation.messages.order_by("-pk")[:HISTORY])[::-1]
     previous = next((m.text for m in earlier[::-1] if m.role == Message.USER), "")
@@ -182,10 +187,14 @@ def ask(conversation: Conversation, question: str) -> Iterator[Event]:
         answered = _save(conversation, text, citations)
         yield "done", {"message": answered.pk}
     except ServiceError as exc:
+        if day:
+            quota.give_back(user, day)
         yield "error", {"code": exc.code}
     except Exception:
         # The response has started: an error page is no longer possible.
         LOGGER.exception("Answering failed")
+        if day:
+            quota.give_back(user, day)
         yield "error", {"code": "server_error"}
     finally:
         # Failed, or the reader left: asking again starts clean.
