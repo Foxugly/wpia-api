@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import secrets
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import corsheaders.defaults
@@ -212,6 +213,13 @@ ANTHROPIC_TIMEOUT_SECONDS = int(_env("ANTHROPIC_TIMEOUT_SECONDS", "90"))
 ANSWER_MAX_SECONDS = int(_env("ANSWER_MAX_SECONDS", "180"))
 VOYAGE_API_KEY = _env("VOYAGE_API_KEY")
 VOYAGE_MODEL = _env("VOYAGE_MODEL", "voyage-4-large")
+#: List prices in USD per million tokens: input, output, cache read, cache write
+#: (5-minute). A dated model id takes the price of its name. Check them when the
+#: model changes: anthropic.com/pricing, docs.voyageai.com/docs/pricing.
+AI_PRICES = {
+    "claude-opus-5-5": (4, 20, Decimal("0.2"), 5),
+    "voyage-4-large": (Decimal("0.12"), 0, 0, 0),
+}
 #: Cosine distance beyond which a passage is off topic (set by run_eval).
 SEARCH_MAX_DISTANCE = float(_env("SEARCH_MAX_DISTANCE", "0.75"))
 

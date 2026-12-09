@@ -37,8 +37,10 @@ def _unavailable() -> ServiceError:
     return ServiceError("ai_unavailable", "The embedding service is unavailable.", 502)
 
 
-def embed(texts: list[str], input_type: str, user: Any = None) -> list[list[float]]:
-    """One vector per text, in order."""
+def embed(
+    texts: list[str], input_type: str, user: Any = None, asked: Any = None
+) -> list[list[float]]:
+    """One vector per text, in order; `asked`: the question it serves, if any."""
     if not settings.VOYAGE_API_KEY:
         raise ServiceError("ai_not_configured", "VOYAGE_API_KEY is not set.", 503)
     vectors: list[list[float]] = []
@@ -70,6 +72,7 @@ def embed(texts: list[str], input_type: str, user: Any = None) -> list[list[floa
             raise _unavailable()
         AIUsage.objects.create(
             user=user,
+            question=asked,
             kind=f"embed_{input_type}",
             model=settings.VOYAGE_MODEL,
             input_tokens=(body.get("usage") or {}).get("total_tokens", 0),

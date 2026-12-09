@@ -92,7 +92,7 @@ def claude(monkeypatch, settings, db):
     settings.ANTHROPIC_API_KEY = "k"
     monkeypatch.setattr(client, "_client", lambda: fake)
 
-    def embed(texts: list[str], input_type: str, user: Any = None) -> Any:
+    def embed(texts: list[str], input_type: str, **_kw: Any) -> Any:
         # Every passage at the same distance of every question: only words count.
         side = 1 if input_type == "document" else 2
         return [[float(i == side) for i in range(EMBEDDING_DIMENSIONS)] for _ in texts]

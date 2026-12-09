@@ -45,9 +45,12 @@ def _tokens(usage: Any) -> dict[str, int]:
     }
 
 
-def _record(user: Any, kind: str, message: Any, outcome: str) -> None:
+def _record(
+    user: Any, kind: str, message: Any, outcome: str, asked: Any = None
+) -> None:
     AIUsage.objects.create(
         user=user,
+        question=asked,
         kind=kind,
         model=getattr(message, "model", "") or "",
         outcome=outcome,
@@ -56,10 +59,15 @@ def _record(user: Any, kind: str, message: Any, outcome: str) -> None:
 
 
 def stream(
-    *, system: str, messages: list[dict[str, Any]], user: Any, kind: str
+    *,
+    system: str,
+    messages: list[dict[str, Any]],
+    user: Any,
+    kind: str,
+    asked: Any = None,
 ) -> Iterator[Any]:
     """The SDK's events, as they come. The cost is recorded however it ends, the
-    reader leaving included."""
+    reader leaving included; `asked`: the question (a chat Message) it serves."""
     if not settings.ANTHROPIC_API_KEY:
         raise ServiceError("ai_not_configured", "ANTHROPIC_API_KEY is not set.", 503)
     outcome = "aborted"
@@ -102,4 +110,4 @@ def stream(
     finally:
         # No message: nothing was answered, nothing is billed.
         if message is not None:
-            _record(user, kind, message, outcome)
+            _record(user, kind, message, outcome, asked)

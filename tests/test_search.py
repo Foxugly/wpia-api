@@ -48,7 +48,7 @@ class FakeEmbedder:
         self.down: ServiceError | None = None
         self.unknown = 100
 
-    def __call__(self, texts: list[str], input_type: str, user: Any = None) -> Any:
+    def __call__(self, texts: list[str], input_type: str, **_kw: Any) -> Any:
         if input_type == "query":
             self.queries += texts
             if self.down:
