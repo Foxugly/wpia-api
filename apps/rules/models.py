@@ -125,6 +125,17 @@ class Interpretation(models.Model):
     text = models.TextField()
     origin = models.CharField(max_length=200, blank=True)
     date = models.DateField(null=True, blank=True)
+    #: Its copy on the edition that replaced its version (apps.rules.carry). The
+    #: copy deleted, it is to carry over again.
+    carried_to = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="carried_from",
+    )
+    #: Its edition replaced, the superadmin chose not to carry it over.
+    archived_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["version", "-date", "pk"]

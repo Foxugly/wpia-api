@@ -35,6 +35,18 @@ urlpatterns = [
     path("admin/versions/<int:pk>/embed/", admin_rules.VersionEmbedView.as_view()),
     path("admin/interpretations/", admin_rules.InterpretationListView.as_view()),
     path(
+        "admin/interpretations/summary/",
+        admin_rules.InterpretationSummaryView.as_view(),
+    ),
+    path(
+        "admin/interpretations/<int:pk>/carry/",
+        admin_rules.InterpretationCarryView.as_view(),
+    ),
+    path(
+        "admin/interpretations/<int:pk>/archive/",
+        admin_rules.InterpretationArchiveView.as_view(),
+    ),
+    path(
         "admin/interpretations/<int:pk>/",
         admin_rules.InterpretationDetailView.as_view(),
     ),
