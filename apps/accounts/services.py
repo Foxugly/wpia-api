@@ -73,6 +73,15 @@ def set_active(user: Any, active: bool) -> None:
         revoke_refresh_tokens(user.pk)
 
 
+def delete_by_admin(user: Any, by: Any) -> None:
+    """The superadmin removes an account: its conversations go with it."""
+    if user.pk == by.pk:
+        raise ServiceError("cannot_delete_self", "You cannot delete your own account.")
+    if user.is_superuser:
+        raise _protected()
+    user.delete()
+
+
 def delete_account(user: Any, password: str) -> None:
     """The person leaves (GDPR): the account and its conversations are deleted."""
     if user.is_superuser:
