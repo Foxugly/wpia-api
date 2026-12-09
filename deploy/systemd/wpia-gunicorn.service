@@ -1,0 +1,51 @@
+# WPIA: gunicorn (WSGI) on 127.0.0.1:8016, behind nginx (wpia-api.foxugly.com).
+# Installed by the deploy (wpia-deploy-privileged.sh) from root's mirror.
+[Unit]
+Description=WPIA: gunicorn (127.0.0.1:8016)
+After=network.target wpia-env-fetch.service postgresql.service redis-server.service
+# Wants=, not Requires=: restarting env-fetch (secret rotation) must not stop
+# the app, nor leave it stopped if the fetch fails. EnvironmentFile= (no `-`)
+# still refuses to start without /run/wpia/.env.
+Wants=wpia-env-fetch.service
+
+[Service]
+Type=simple
+# Dedicated user, not django: not in www-data, cannot read other sites' .env.
+User=wpia
+Group=wpia
+# Imported rulebooks (copyright): files 640, dirs 750, wpia only.
+UMask=0027
+WorkingDirectory=/srv/wpia/wpia-api
+# MEDIA_ROOT=/srv/wpia/media comes from SSM with the rest.
+EnvironmentFile=/run/wpia/.env
+Environment="PYTHONUNBUFFERED=1"
+# Persistent connections: gunicorn only (OPERATIONS.md §3.22); one-off commands
+# keep the settings default 0.
+Environment="DB_CONN_MAX_AGE=60"
+# `python -m gunicorn`, not .venv/bin/gunicorn: each deploy builds .venv.new and
+# renames it to .venv, and console-script shebangs keep the old path.
+# No Celery: mails and embeddings run on background threads of the worker.
+# Threads: an answer streams for up to 90 s and holds one; the gthread worker
+# keeps its heartbeat meanwhile, so --timeout does not cut the stream.
+ExecStart=/srv/wpia/wpia-api/.venv/bin/python -m gunicorn --no-control-socket --workers 2 --threads 16 --timeout 60 \
+    --bind 127.0.0.1:8016 \
+    config.wsgi:application
+# Hardening (OPERATIONS.md §3.22). Never ProtectSystem=strict on an app unit.
+# ProtectSystem=full leaves /srv writable; ReadWritePaths= states the one place
+# the app writes (uploads) and keeps it writable if the policy tightens.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ReadWritePaths=/srv/wpia/media
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+MemoryMax=768M
+Restart=always
+RestartSec=5
+KillMode=mixed
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

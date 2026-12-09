@@ -1,0 +1,47 @@
+# WPIA: /run/wpia/.env from SSM (/wpia/prod/*), at every boot.
+# Installed by the deploy (wpia-deploy-privileged.sh) from root's mirror.
+# Secret rotation: systemctl restart wpia-env-fetch, THEN wpia-gunicorn
+# (deploy/README.md).
+[Unit]
+Description=WPIA: configuration from SSM to /run/wpia/.env
+After=network-online.target
+Wants=network-online.target
+Before=wpia-gunicorn.service
+# Retry a failed fetch (SSM or network not ready at boot): at most 5 starts in 5 min.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+# /run/wpia: 750 root:wpia. Without Group=, systemd chowns
+# RuntimeDirectory to root:root at every start, and a failed fetch would leave
+# the old .env unreadable by wpia. wpia can traverse it, www-data
+# cannot: that group reads every other site's .env.
+Group=wpia
+RuntimeDirectory=wpia
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+# The instance role for `aws`, never /root/.aws (OPERATIONS.md §3.19);
+# ProtectHome=yes hides it too.
+Environment=AWS_SHARED_CREDENTIALS_FILE=/dev/null
+Environment=AWS_CONFIG_FILE=/dev/null
+# Root oneshot that writes /run/wpia only: `strict` is allowed here
+# (OPERATIONS.md §3.22), never on an app unit.
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+# Defence in depth: the decrypted SSM payload goes through a pipe, never argv,
+# and other users' processes are hidden from this unit's /proc anyway.
+ProtectProc=invisible
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ExecStart=/usr/local/sbin/wpia-env-fetch.sh
+TimeoutStartSec=120
+# Valid on a oneshot since systemd 244 (Ubuntu 24.04: 255).
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
