@@ -145,6 +145,20 @@ second factor. Turned off in production on 2026-12-09 (`/wpia/prod/SUPERADMIN_TO
 owner's decision until the paid launch); to ask for it again, delete the parameter (or set
 `true`) and restart as below. The device already enrolled is kept.
 
+**Visual-check account.** `visual-check@wpia.invalid` is a superadmin used to look at the
+production screens (2026-12-09, owner's request). Its password lives in SSM
+`/wpia/visual-check/PASSWORD` (SecureString, outside `/wpia/prod/`: never in `.env`). Keep it
+`off` when not in use:
+
+```bash
+# on: pipe the SSM password on stdin (never on the command line)
+aws ssm get-parameter --with-decryption --name /wpia/visual-check/PASSWORD --query Parameter.Value --output text \
+  | sudo systemd-run --quiet --pipe --wait --collect --uid=wpia --gid=wpia -p EnvironmentFile=/run/wpia/.env \
+      -p WorkingDirectory=/srv/wpia/wpia-api -p UMask=0027 \
+      /srv/wpia/wpia-api/.venv/bin/python manage.py test_admin on --password-stdin
+# off (also cuts its open sessions) / status: same prefix, `test_admin off` / `test_admin status`
+```
+
 **Secret rotation.** Change the value in SSM (`/wpia/prod/<NAME>`), then:
 
 ```bash
