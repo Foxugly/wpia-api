@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.api.views import (
     admin_articles,
+    admin_questions,
     admin_rules,
     admin_usage,
     admin_users,
@@ -41,4 +42,9 @@ urlpatterns = [
     path("admin/glossary/<int:pk>/", admin_rules.GlossaryDetailView.as_view()),
     path("admin/feedback/", admin_rules.FeedbackListView.as_view()),
     path("admin/feedback/<int:pk>/", admin_rules.FeedbackDetailView.as_view()),
+    path("admin/questions/", admin_questions.QuestionGapListView.as_view()),
+    path(
+        "admin/questions/<int:pk>/",
+        admin_questions.QuestionGapDetailView.as_view(),
+    ),
 ]

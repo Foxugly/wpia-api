@@ -421,6 +421,82 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/admin/questions/:
+    get:
+      operationId: admin_questions_list
+      description: The answers not covered or reported, newest first.
+      parameters:
+      - in: query
+        name: days
+        schema:
+          type: integer
+        description: the last 1 to 366
+      - in: query
+        name: handled
+        schema:
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      - in: query
+        name: reason
+        schema:
+          type: string
+          enum:
+          - feedback
+          - not_covered
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedQuestionGapList'
+          description: ''
+  /api/v1/admin/questions/{id}/:
+    patch:
+      operationId: admin_questions_partial_update
+      description: Mark a row handled (its report too), or not.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedQuestionGap'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedQuestionGap'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedQuestionGap'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuestionGap'
+          description: ''
   /api/v1/admin/sources/:
     get:
       operationId: admin_sources_list
@@ -2175,6 +2251,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/QuestionCost'
+    PaginatedQuestionGapList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionGap'
     PatchedAccountPatch:
       type: object
       properties:
@@ -2295,6 +2394,42 @@ components:
           type: integer
           readOnly: true
           default: 0
+    PatchedQuestionGap:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        question_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        question:
+          type: string
+          readOnly: true
+          nullable: true
+        answer:
+          type: string
+          readOnly: true
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReasonsEnum'
+          readOnly: true
+        comment:
+          type: string
+          nullable: true
+          readOnly: true
+        handled:
+          type: boolean
     PatchedSource:
       type: object
       properties:
@@ -2476,6 +2611,60 @@ components:
       - output_tokens
       - text
       - user
+    QuestionGap:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        question_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        question:
+          type: string
+          readOnly: true
+          nullable: true
+        answer:
+          type: string
+          readOnly: true
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReasonsEnum'
+          readOnly: true
+        comment:
+          type: string
+          nullable: true
+          readOnly: true
+        handled:
+          type: boolean
+      required:
+      - answer
+      - comment
+      - created_at
+      - email
+      - handled
+      - id
+      - question
+      - question_id
+      - reasons
+    ReasonsEnum:
+      enum:
+      - not_covered
+      - feedback
+      type: string
+      description: |-
+        * `not_covered` - not_covered
+        * `feedback` - feedback
     RefreshRequest:
       type: object
       properties:
