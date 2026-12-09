@@ -69,6 +69,8 @@ def test_replay_asks_claude_again_and_keeps_nothing(
     assert response.status_code == 200, response.content
     out = response.json()
     assert out["question"] == "splashes"
+    assert out["previous_text"] == "Nothing happens [1]."
+    assert [c["label"] for c in out["previous_citations"]] == ["2.1"]
     assert out["text"].startswith("Il est exclu")
     assert out["covered"] is True
     assert out["citations"][0]["label"]

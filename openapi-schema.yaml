@@ -3598,6 +3598,12 @@ components:
       properties:
         question:
           type: string
+        previous_text:
+          type: string
+        previous_citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
         text:
           type: string
         covered:
@@ -3616,6 +3622,8 @@ components:
       - citations
       - covered
       - expected
+      - previous_citations
+      - previous_text
       - question
       - text
     ReplayRequest:

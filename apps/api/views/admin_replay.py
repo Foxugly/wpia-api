@@ -32,6 +32,9 @@ class ReplayRequestSerializer(DraftRequestSerializer):
 
 class ReplaySerializer(serializers.Serializer[Any]):
     question = serializers.CharField()
+    #: The answer given then, with its [n] markers, and its citations.
+    previous_text = serializers.CharField()
+    previous_citations = CitedSerializer(many=True)
     #: The new answer, with its [n] markers.
     text = serializers.CharField()
     #: False: not covered by the rules, or no citation.

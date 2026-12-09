@@ -22,6 +22,8 @@ KIND = "replay"
 @dataclass
 class Replayed:
     question: str
+    previous_text: str
+    previous_citations: list[MessageCitation]
     text: str
     covered: bool
     citations: list[MessageCitation]
@@ -82,6 +84,8 @@ def replay(reply: Message, user: Any) -> Replayed:
         raise ServiceError("ai_bad_output", "The AI returned nothing.", 502)
     return Replayed(
         question=asked.text,
+        previous_text=reply.text,
+        previous_citations=list(reply.citations.select_related("article")),
         text=text,
         covered=bool(citations.found),
         citations=citations.rows(),
