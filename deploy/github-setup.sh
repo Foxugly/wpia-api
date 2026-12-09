@@ -21,6 +21,8 @@ setup() {
   echo "### $repo"
   gh api -X PUT "repos/$repo/vulnerability-alerts" --silent
   gh api -X PUT "repos/$repo/automated-security-fixes" --silent
+  # Without it, dependabot-automerge.yml cannot turn auto-merge on (forgotten until 2026-12-09).
+  gh api -X PATCH "repos/$repo" -F allow_auto_merge=true --silent
   echo "  ok    Dependabot alerts and security updates"
   gh api -X PATCH "repos/$repo/code-scanning/default-setup" -f state=configured --silent \
     && echo "  ok    CodeQL default setup" || echo "  FAIL  CodeQL default setup"
