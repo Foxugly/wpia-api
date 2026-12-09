@@ -38,6 +38,7 @@ def with_replaced(notes: QuerySet[Interpretation]) -> QuerySet[Interpretation]:
 
 def to_carry(notes: QuerySet[Interpretation]) -> QuerySet[Interpretation]:
     return with_replaced(notes).filter(
+        status=Interpretation.VALIDATED,
         replaced=True,
         version__active=False,
         carried_to__isnull=True,

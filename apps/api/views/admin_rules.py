@@ -19,7 +19,7 @@ from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
 from apps.api.views.cited import PREFETCH, CitedSerializer
 from apps.chat.models import Feedback, Message
-from apps.rules import carry
+from apps.rules import carry, drafts
 from apps.rules.models import (
     LANGUAGES,
     EmbeddingJob,
@@ -313,8 +313,19 @@ class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
             "date",
             "state",
             "carried_to",
+            "status",
+            "author",
+            "source_message",
         ]
-        read_only_fields = ["version", "carried_to"]
+        #: `status`: a `draft` (Claude's proposal) is neither searched nor read
+        #: by the answers until validated (`.../validate/`).
+        read_only_fields = [
+            "version",
+            "carried_to",
+            "status",
+            "author",
+            "source_message",
+        ]
 
     @extend_schema_field(serializers.ChoiceField(choices=carry.STATES))
     def get_state(self, note: Interpretation) -> str:
@@ -362,7 +373,12 @@ class InterpretationMixin(SuperadminView):
             OpenApiTypes.STR,
             enum=[carry.TO_CARRY],
             description="to_carry: those of a replaced edition, not yet done",
-        )
+        ),
+        OpenApiParameter(
+            "status",
+            OpenApiTypes.STR,
+            enum=[Interpretation.DRAFT, Interpretation.VALIDATED],
+        ),
     ]
 )
 class InterpretationListView(
@@ -377,12 +393,19 @@ class InterpretationListView(
             out = carry.to_carry(out)
         elif state:
             raise ServiceError("invalid_filter", "state: to_carry.")
+        status_ = self.request.query_params.get("status")
+        if status_ in (Interpretation.DRAFT, Interpretation.VALIDATED):
+            out = out.filter(status=status_)
+        elif status_:
+            raise ServiceError("invalid_filter", "status: draft or validated.")
         return out
 
 
 class InterpretationSummarySerializer(serializers.Serializer[Any]):
     #: Interpretations of a replaced edition, neither carried over nor archived.
     to_carry = serializers.IntegerField()
+    #: Claude's drafts, not yet validated nor deleted.
+    drafts = serializers.IntegerField()
 
 
 class InterpretationSummaryView(SuperadminView):
@@ -392,7 +415,8 @@ class InterpretationSummaryView(SuperadminView):
     )
     def get(self, request: Request) -> Response:
         count = carry.to_carry(Interpretation.objects.all()).count()
-        return Response({"to_carry": count})
+        waiting = Interpretation.objects.filter(status=Interpretation.DRAFT).count()
+        return Response({"to_carry": count, "drafts": waiting})
 
 
 class CarryArticleSerializer(serializers.ModelSerializer[RuleArticle]):
@@ -484,6 +508,70 @@ class InterpretationDetailView(
     InterpretationMixin, generics.RetrieveUpdateDestroyAPIView[Interpretation]
 ):
     http_method_names = ["get", "patch", "delete", "options"]
+
+
+class DraftRequestSerializer(serializers.Serializer[dict[str, Any]]):
+    """One answer to correct: a « Questions à traiter » row (`question`, the
+    answer's id) or a report (`feedback`)."""
+
+    question = serializers.IntegerField(required=False)
+    feedback = serializers.IntegerField(required=False)
+    #: What is wrong, or the right rule, in a few words.
+    correction = serializers.CharField(max_length=2000)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if ("question" in attrs) == ("feedback" in attrs):
+            raise serializers.ValidationError("Give question or feedback, not both.")
+        return attrs
+
+
+class InterpretationDraftView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_draft",
+        description=(
+            "Claude drafts an interpretation correcting this answer (`draft`, "
+            "never searched until validated). Its errors: ai_unavailable, "
+            "ai_refused, ai_bad_output, ai_not_configured, draft_without_article."
+        ),
+        request=DraftRequestSerializer,
+        responses={201: InterpretationSerializer},
+    )
+    def post(self, request: Request) -> Response:
+        s = DraftRequestSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        data = s.validated_data
+        if "feedback" in data:
+            reply = get_object_or_404(Feedback, pk=data["feedback"]).message
+        else:
+            reply = get_object_or_404(
+                Message, pk=data["question"], role=Message.ASSISTANT
+            )
+        note = drafts.draft(reply, data["correction"].strip(), request.user)
+        out = InterpretationSerializer(_notes().get(pk=note.pk)).data
+        return Response(out, status=status.HTTP_201_CREATED)
+
+
+class InterpretationValidateView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_validate",
+        description=(
+            "The draft, edited with the fields given if any, is validated: "
+            "searched and read by the answers; the answer it was drafted from is "
+            "handled. 409 interpretation_not_draft."
+        ),
+        request=InterpretationSerializer(partial=True),
+        responses=InterpretationSerializer,
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        note = get_object_or_404(Interpretation, pk=pk)
+
+        def edit(locked: Interpretation) -> None:
+            s = InterpretationSerializer(locked, data=request.data, partial=True)
+            s.is_valid(raise_exception=True)
+            s.save()
+
+        drafts.validate(note, edit)
+        return Response(InterpretationSerializer(_notes().get(pk=pk)).data)
 
 
 class GlossarySerializer(serializers.ModelSerializer[GlossaryTerm]):

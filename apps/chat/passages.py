@@ -157,6 +157,8 @@ def passages(hits: list[Hit]) -> list[Passage]:
     }
     notes: dict[int, list[Interpretation]] = defaultdict(list)
     links = Interpretation.articles.through.objects.filter(rulearticle__in=owner)
+    # Never a draft (apps.rules.drafts): only what the superadmin validated.
+    links = links.filter(interpretation__status=Interpretation.VALIDATED)
     found = Interpretation.objects.in_bulk({link.interpretation_id for link in links})
     for link in links.order_by("interpretation"):
         notes[owner[link.rulearticle_id]].append(found[link.interpretation_id])
