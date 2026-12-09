@@ -307,7 +307,10 @@ class AdminFeedbackSerializer(serializers.ModelSerializer[Feedback]):
 class FeedbackListView(SuperadminView, generics.ListAPIView[Feedback]):
     serializer_class = AdminFeedbackSerializer
     pagination_class = Pages
-    queryset = Feedback.objects.select_related("message__conversation__user")
+    # Not by `handled`: handling a report would move it to another page.
+    queryset = Feedback.objects.select_related("message__conversation__user").order_by(
+        "-created_at", "-pk"
+    )
 
 
 class FeedbackDetailView(SuperadminView, generics.UpdateAPIView[Feedback]):

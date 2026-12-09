@@ -111,7 +111,13 @@ def read_lines(data: bytes, name: str) -> tuple[list[str], list[str]]:
             if reader.is_encrypted:
                 raise ParseError("The PDF is encrypted.")
             pages = [
-                [x.rstrip() for x in (p.extract_text() or "").strip().splitlines()]
+                [
+                    x.rstrip()
+                    for x in (p.extract_text() or "")
+                    .replace("\x00", "")
+                    .strip()
+                    .splitlines()
+                ]
                 for p in reader.pages
             ]
         except ParseError:
@@ -123,7 +129,8 @@ def read_lines(data: bytes, name: str) -> tuple[list[str], list[str]]:
         return _without_running_lines(pages)
     if name.lower().endswith((".md", ".txt")):
         try:
-            return [x.rstrip() for x in data.decode("utf-8-sig").splitlines()], []
+            text = data.decode("utf-8-sig").replace("\x00", "")
+            return [x.rstrip() for x in text.splitlines()], []
         except UnicodeDecodeError as exc:
             raise ParseError("The text file is not UTF-8.") from exc
     raise ParseError("Only PDF, Markdown and text files can be imported.")

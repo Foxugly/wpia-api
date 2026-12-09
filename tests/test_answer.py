@@ -285,3 +285,22 @@ def test_no_key_is_a_clear_error(settings) -> None:
     with pytest.raises(ServiceError) as exc:
         next(client.stream(system="", messages=[], user=None, kind="ask"))
     assert exc.value.code == "ai_not_configured"
+
+
+def test_an_answer_that_never_ends_is_cut(
+    version, conversation, claude, settings
+) -> None:
+    settings.ANSWER_MAX_SECONDS = -1
+    assert ask(conversation)[-1] == ("error", {"code": "ai_unavailable"})
+    assert AIUsage.objects.get().outcome == "error"
+
+
+def test_the_database_connection_is_not_held_while_claude_writes(
+    version, conversation, claude, monkeypatch
+) -> None:
+    closed: list[int] = []
+    monkeypatch.setattr(
+        answer, "_release_connection", lambda: closed.append(len(claude.calls))
+    )
+    ask(conversation)
+    assert closed == [0]  # once, before the call

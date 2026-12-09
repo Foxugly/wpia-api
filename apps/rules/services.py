@@ -115,18 +115,31 @@ def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
         .exclude(embedding=None)
         .values_list("text_hash", "embedding_model", "embedding")
     }
-    version.articles.all().delete()
+    # In place, by number: interpretations and citations keep their article.
+    old = {a.number: a for a in version.articles.all()}
+    gone = version.articles.exclude(number__in=[a.number for a in parsed.articles])
+    lost = Interpretation.objects.filter(article__in=gone)
+    if lost.exists():
+        numbers = ", ".join(sorted({i.article.number for i in lost}))
+        raise ServiceError(
+            "interpretations_lost",
+            f"Articles with interpretations are missing from this file: {numbers}",
+        )
     by_number: dict[str, RuleArticle] = {}
     for position, item in enumerate(parsed.articles):
-        by_number[item.number] = RuleArticle.objects.create(
-            version=version,
-            number=item.number,
-            title=item.title,
-            section=item.section,
-            parent=by_number[item.parent] if item.parent else None,
-            position=position,
-            text=item.text,
+        article = old.get(item.number) or RuleArticle(
+            version=version, number=item.number
         )
+        article.title = item.title
+        article.section = item.section
+        article.parent = by_number[item.parent] if item.parent else None
+        article.position = position
+        article.text = item.text
+        article.save()
+        by_number[item.number] = article
+    # Now that no kept article has a deleted parent.
+    gone.delete()
+    Chunk.objects.filter(article__version=version).delete()
     model = settings.VOYAGE_MODEL
     chunks = []
     for article in by_number.values():

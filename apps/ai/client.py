@@ -5,6 +5,7 @@ Errors become `ServiceError`s; the upstream message is only logged."""
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -62,6 +63,8 @@ def stream(
     if not settings.ANTHROPIC_API_KEY:
         raise ServiceError("ai_not_configured", "ANTHROPIC_API_KEY is not set.", 503)
     outcome = "aborted"
+    # The SDK's timeout is between two reads: it does not bound the whole answer.
+    deadline = time.monotonic() + settings.ANSWER_MAX_SECONDS
     message: Any = None
     try:
         with _client().beta.messages.stream(
@@ -79,6 +82,10 @@ def stream(
                 elif event.type == "message_stop":
                     message = event.message
                 yield event
+                if time.monotonic() > deadline:
+                    outcome = "error"
+                    LOGGER.warning("Claude call cut: too long")
+                    raise ServiceError("ai_unavailable", "The AI is too slow.", 502)
         reason = getattr(message, "stop_reason", None)
         if reason == "refusal":
             outcome = "refused"

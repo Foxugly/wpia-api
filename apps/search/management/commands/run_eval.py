@@ -83,16 +83,18 @@ class Command(BaseCommand):
                 raise CommandError("--answers needs --user, an existing account")
         if opts["rules"]:
             with transaction.atomic():
-                self._try(opts["rules"])
-                self._measure(cases, opts["k"])
+                copy = self._try(opts["rules"])
+                self._measure(cases, opts["k"], meaning=False)
                 transaction.set_rollback(True)
+                # A rollback does not undo the copy of the file.
+                copy.delete(save=False)
         else:
             self._measure(cases, opts["k"])
         for case in cases if user else []:
             case.answer = self._answer(case.question, user)
         self._report(cases, opts["k"], words_only=bool(opts["rules"]))
 
-    def _try(self, path: Path) -> None:
+    def _try(self, path: Path) -> Any:
         if not path.is_file():
             raise CommandError(f"No such file: {path}")
         RuleVersion.objects.update(active=False)
@@ -109,8 +111,9 @@ class Command(BaseCommand):
         except ServiceError as exc:
             raise CommandError(f"{exc.code}: {exc.detail}") from exc
         RuleVersion.objects.filter(pk=result.version.pk).update(active=True)
+        return result.version.file
 
-    def _measure(self, cases: list[Case], k: int) -> None:
+    def _measure(self, cases: list[Case], k: int, meaning: bool = True) -> None:
         versions = searched_versions()
         if not versions:
             raise CommandError("No rules in force")
@@ -121,7 +124,9 @@ class Command(BaseCommand):
         )
         for case in cases:
             case.unknown = [n for n in case.expected if n not in numbers]
-            for rank, hit in enumerate(search(case.question, limit=k), 1):
+            for rank, hit in enumerate(
+                search(case.question, limit=k, meaning=meaning), 1
+            ):
                 if hit.number in case.expected:
                     case.ranks.setdefault(hit.number, rank)
 

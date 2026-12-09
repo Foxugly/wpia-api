@@ -10,11 +10,13 @@ from typing import Any
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.signals import request_finished
+from django.db import close_old_connections
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.api.errors import ServiceError
-from apps.chat.models import Conversation, Feedback, Message
+from apps.chat.models import Conversation, Feedback, Message, MessageCitation
 from apps.rules.models import Interpretation, RuleSource, RuleVersion
 from apps.search.models import Chunk, GlossaryTerm
 from tests.factories import client_for, make_admin, make_user
@@ -190,13 +192,25 @@ def test_reading_the_rules_in_force(api, version) -> None:  # noqa: F811
     assert detail["interpretations"][0]["title"] == "Case 7"
 
 
-def test_an_old_version_is_hidden_but_its_cited_articles_stay(api, version) -> None:  # noqa: F811
+def test_an_old_version_is_hidden_but_its_cited_articles_stay(
+    api,
+    user,
+    version,  # noqa: F811
+) -> None:  # noqa: F811
     RuleVersion.objects.update(active=False)
     assert api.get(f"{API}rules/").json() == []
     assert api.get(f"{API}rules/{version.pk}/").status_code == 404
     article = version.articles.first()
-    detail = api.get(f"{API}articles/{article.pk}/").json()
-    assert detail["version"]["active"] is False
+    url = f"{API}articles/{article.pk}/"
+    assert api.get(url).status_code == 404  # an import nobody activated, perhaps
+    conversation = Conversation.objects.create(user=user)
+    message = Message.objects.create(
+        conversation=conversation, role="assistant", text="a"
+    )
+    MessageCitation.objects.create(message=message, article=article, position=1)
+    assert api.get(url).json()["version"]["active"] is False
+    other = client_for(make_user("other@x.be"))
+    assert other.get(url).status_code == 404
 
 
 def test_searching_the_rules(api, version) -> None:  # noqa: F811
@@ -298,3 +312,20 @@ def test_the_glossary(admin) -> None:
     assert admin.patch(f"{url}{pk}/", patch, format="json").status_code == 200
     assert GlossaryTerm.objects.get().active is False
     assert admin.delete(f"{url}{pk}/").status_code == 204
+
+
+def test_a_user_asks_two_questions_at_once_at_most(api, version) -> None:  # noqa: F811
+    def post(client: APIClient) -> Any:
+        return client.post(f"{API}ask/", {"question": "splashes"}, format="json")
+
+    running = [post(api) for _ in range(2)]
+    refused = post(api)
+    assert (refused.status_code, refused.json()["code"]) == (429, "too_many_asks")
+    assert post(client_for(make_user("other@x.be"))).status_code == 200
+    events(running[0])
+    # Never read: the reader left at once (as the test client closes a response).
+    request_finished.disconnect(close_old_connections)
+    running[1].close()
+    request_finished.connect(close_old_connections)
+    assert post(api).status_code == 200
+    assert post(api).status_code == 200
