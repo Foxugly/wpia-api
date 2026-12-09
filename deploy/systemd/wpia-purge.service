@@ -1,0 +1,22 @@
+# WPIA: delete the conversations nobody used for CONVERSATION_DAYS (GDPR).
+# Started by wpia-purge.timer.
+[Unit]
+Description=WPIA: purge of old conversations
+After=wpia-env-fetch.service postgresql.service
+Wants=wpia-env-fetch.service
+
+[Service]
+Type=oneshot
+User=wpia
+Group=wpia
+UMask=0027
+WorkingDirectory=/srv/wpia/wpia-api
+EnvironmentFile=/run/wpia/.env
+ExecStart=/srv/wpia/wpia-api/.venv/bin/python manage.py purge_conversations
+TimeoutStartSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

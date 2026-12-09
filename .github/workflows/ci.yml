@@ -110,6 +110,11 @@ jobs:
           /tmp/lock-check/bin/pip check
       - name: Lint
         run: ruff check .
+      - name: gunicorn accepts the unit's arguments
+        run: |
+          mapfile -t args < <(python deploy/unit_exec_args.py deploy/systemd/wpia-gunicorn.service gunicorn)
+          [ "${#args[@]}" -gt 0 ]
+          python -m gunicorn --check-config "${args[@]}"
       - name: Migrations are in sync with the models
         run: python manage.py makemigrations --check --dry-run
       - name: Schema is committed

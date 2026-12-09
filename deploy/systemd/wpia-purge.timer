@@ -1,0 +1,10 @@
+[Unit]
+Description=WPIA: purge of old conversations, every night
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
