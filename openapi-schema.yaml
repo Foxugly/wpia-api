@@ -3,6 +3,359 @@ info:
   title: WPIA API
   version: 1.0.0
 paths:
+  /api/v1/admin/feedback/:
+    get:
+      operationId: admin_feedback_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAdminFeedbackList'
+          description: ''
+  /api/v1/admin/feedback/{id}/:
+    patch:
+      operationId: admin_feedback_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAdminFeedback'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAdminFeedback'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAdminFeedback'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFeedback'
+          description: ''
+  /api/v1/admin/glossary/:
+    get:
+      operationId: admin_glossary_list
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Glossary'
+          description: ''
+    post:
+      operationId: admin_glossary_create
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Glossary'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Glossary'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Glossary'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Glossary'
+          description: ''
+  /api/v1/admin/glossary/{id}/:
+    get:
+      operationId: admin_glossary_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Glossary'
+          description: ''
+    patch:
+      operationId: admin_glossary_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedGlossary'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedGlossary'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedGlossary'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Glossary'
+          description: ''
+    delete:
+      operationId: admin_glossary_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/admin/interpretations/:
+    get:
+      operationId: admin_interpretations_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedInterpretationList'
+          description: ''
+    post:
+      operationId: admin_interpretations_create
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Interpretation'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Interpretation'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Interpretation'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+  /api/v1/admin/interpretations/{id}/:
+    get:
+      operationId: admin_interpretations_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+    patch:
+      operationId: admin_interpretations_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedInterpretation'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedInterpretation'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedInterpretation'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+    delete:
+      operationId: admin_interpretations_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/admin/sources/:
+    get:
+      operationId: admin_sources_list
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Source'
+          description: ''
+    post:
+      operationId: admin_sources_create
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Source'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Source'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Source'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+          description: ''
+  /api/v1/admin/sources/{id}/:
+    patch:
+      operationId: admin_sources_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSource'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSource'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSource'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+          description: ''
   /api/v1/admin/users/:
     get:
       operationId: admin_users_list
@@ -90,6 +443,179 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountOut'
+          description: ''
+  /api/v1/admin/versions/:
+    get:
+      operationId: admin_versions_list
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminVersion'
+          description: ''
+    post:
+      operationId: admin_versions_import
+      description: Import a rulebook, inactive. Its embeddings follow.
+      tags:
+      - admin
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VersionUpload'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVersion'
+          description: ''
+  /api/v1/admin/versions/{id}/:
+    patch:
+      operationId: admin_versions_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedVersionPatch'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedVersionPatch'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedVersionPatch'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVersion'
+          description: ''
+    delete:
+      operationId: admin_versions_delete
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/admin/versions/{id}/embed/:
+    post:
+      operationId: admin_versions_embed
+      description: Compute the missing embeddings, in the background.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVersion'
+          description: ''
+  /api/v1/admin/versions/preview/:
+    post:
+      operationId: admin_versions_preview
+      description: What an import would give. Writes nothing.
+      tags:
+      - admin
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PreviewUpload'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preview'
+          description: ''
+  /api/v1/articles/{id}/:
+    get:
+      operationId: articles_retrieve
+      description: 'One article, of any version: an old answer may cite an old edition.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - articles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleDetail'
+          description: ''
+  /api/v1/ask/:
+    post:
+      operationId: ask
+      description: 'Server-sent events: `start` {conversation}, `delta` {text}, then
+        `done` {message} or `error` {code}.'
+      tags:
+      - ask
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ask'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Ask'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Ask'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            text/event-stream:
+              schema:
+                type: string
           description: ''
   /api/v1/auth/invite/accept/:
     post:
@@ -466,6 +992,150 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/conversations/:
+    get:
+      operationId: conversations_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - conversations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedConversationList'
+          description: ''
+  /api/v1/conversations/{id}/:
+    get:
+      operationId: conversations_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - conversations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetail'
+          description: ''
+    delete:
+      operationId: conversations_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - conversations
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/feedback/:
+    post:
+      operationId: feedback
+      tags:
+      - feedback
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Feedback'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Feedback'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Feedback'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/rules/:
+    get:
+      operationId: rules_list
+      description: The versions in force.
+      tags:
+      - rules
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RuleVersion'
+          description: ''
+  /api/v1/rules/{id}/:
+    get:
+      operationId: rules_retrieve
+      description: A whole version in force, article by article.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - rules
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersionDetail'
+          description: ''
+  /api/v1/rules/search/:
+    get:
+      operationId: rules_search
+      parameters:
+      - in: query
+        name: q
+        schema:
+          type: string
+        required: true
+      tags:
+      - rules
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Hit'
+          description: ''
 components:
   schemas:
     AccountOut:
@@ -503,6 +1173,259 @@ components:
       - email
       - id
       - invited
+    AdminFeedback:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        question:
+          type: string
+          description: Only the question reported, never the rest of the conversation.
+          readOnly: true
+        answer:
+          type: string
+          readOnly: true
+        comment:
+          type: string
+          readOnly: true
+        handled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - answer
+      - comment
+      - created_at
+      - email
+      - id
+      - question
+    AdminVersion:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        source:
+          type: integer
+          readOnly: true
+        source_name:
+          type: string
+          readOnly: true
+        edition:
+          type: string
+          readOnly: true
+        language:
+          allOf:
+          - $ref: '#/components/schemas/LanguageEnum'
+          readOnly: true
+        valid_from:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        valid_to:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        file_name:
+          type: string
+          readOnly: true
+        state:
+          allOf:
+          - $ref: '#/components/schemas/StateEnum'
+          readOnly: true
+        active:
+          type: boolean
+          readOnly: true
+          default: false
+        articles:
+          type: integer
+          readOnly: true
+        missing_embeddings:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - active
+      - articles
+      - created_at
+      - edition
+      - file_name
+      - id
+      - language
+      - missing_embeddings
+      - source
+      - source_name
+      - state
+      - valid_from
+      - valid_to
+    Article:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        section:
+          type: string
+          readOnly: true
+        parent:
+          type: integer
+          readOnly: true
+          nullable: true
+        text:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - number
+      - parent
+      - section
+      - text
+      - title
+    ArticleDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        section:
+          type: string
+          readOnly: true
+        parent:
+          type: integer
+          readOnly: true
+          nullable: true
+        text:
+          type: string
+          readOnly: true
+        version:
+          allOf:
+          - $ref: '#/components/schemas/RuleVersion'
+          readOnly: true
+        interpretations:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterpretationOut'
+          readOnly: true
+      required:
+      - id
+      - interpretations
+      - number
+      - parent
+      - section
+      - text
+      - title
+      - version
+    Ask:
+      type: object
+      properties:
+        question:
+          type: string
+          maxLength: 1000
+        conversation:
+          type: integer
+          nullable: true
+      required:
+      - question
+    Citation:
+      type: object
+      properties:
+        position:
+          type: integer
+          readOnly: true
+        label:
+          type: string
+          readOnly: true
+        quote:
+          type: string
+          readOnly: true
+        article:
+          type: integer
+          readOnly: true
+          nullable: true
+        interpretation:
+          type: integer
+          readOnly: true
+          nullable: true
+      required:
+      - article
+      - interpretation
+      - label
+      - position
+      - quote
+    Conversation:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - title
+      - updated_at
+    ConversationDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - messages
+      - title
+      - updated_at
     DeleteAccount:
       type: object
       properties:
@@ -541,6 +1464,126 @@ components:
       required:
       - code
       - detail
+    Feedback:
+      type: object
+      properties:
+        message:
+          type: integer
+        comment:
+          type: string
+          default: ''
+          maxLength: 2000
+      required:
+      - message
+    Glossary:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        term_fr:
+          type: string
+          maxLength: 80
+        synonyms_fr:
+          type: array
+          items:
+            type: string
+            maxLength: 80
+        terms_en:
+          type: array
+          items:
+            type: string
+            maxLength: 80
+        active:
+          type: boolean
+      required:
+      - id
+      - term_fr
+      - terms_en
+    Hit:
+      type: object
+      properties:
+        version:
+          allOf:
+          - $ref: '#/components/schemas/RuleVersion'
+          readOnly: true
+        article:
+          type: integer
+          readOnly: true
+        number:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+      required:
+      - article
+      - number
+      - text
+      - title
+      - version
+    Interpretation:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        article:
+          type: integer
+        article_number:
+          type: string
+          readOnly: true
+        version:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        text:
+          type: string
+        origin:
+          type: string
+          maxLength: 200
+        date:
+          type: string
+          format: date
+          nullable: true
+      required:
+      - article
+      - article_number
+      - id
+      - text
+      - title
+      - version
+    InterpretationOut:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+        origin:
+          type: string
+          readOnly: true
+        date:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+      required:
+      - date
+      - id
+      - origin
+      - text
+      - title
     Invite:
       type: object
       properties:
@@ -554,6 +1597,16 @@ components:
           default: fr
       required:
       - email
+    LanguageEnum:
+      enum:
+      - en
+      - fr
+      - nl
+      type: string
+      description: |-
+        * `en` - English
+        * `fr` - Français
+        * `nl` - Nederlands
     Login:
       type: object
       properties:
@@ -596,6 +1649,43 @@ components:
           $ref: '#/components/schemas/User'
       required:
       - user
+    Message:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+        covered:
+          type: boolean
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Citation'
+          readOnly: true
+        reported:
+          type: boolean
+          readOnly: true
+      required:
+      - citations
+      - covered
+      - created_at
+      - id
+      - reported
+      - role
+      - text
     MfaCode:
       type: object
       properties:
@@ -653,11 +1743,173 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AccountOut'
+    PaginatedAdminFeedbackList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminFeedback'
+    PaginatedConversationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conversation'
+    PaginatedInterpretationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Interpretation'
     PatchedAccountPatch:
       type: object
       properties:
         is_active:
           type: boolean
+    PatchedAdminFeedback:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        question:
+          type: string
+          description: Only the question reported, never the rest of the conversation.
+          readOnly: true
+        answer:
+          type: string
+          readOnly: true
+        comment:
+          type: string
+          readOnly: true
+        handled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedGlossary:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        term_fr:
+          type: string
+          maxLength: 80
+        synonyms_fr:
+          type: array
+          items:
+            type: string
+            maxLength: 80
+        terms_en:
+          type: array
+          items:
+            type: string
+            maxLength: 80
+        active:
+          type: boolean
+    PatchedInterpretation:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        article:
+          type: integer
+        article_number:
+          type: string
+          readOnly: true
+        version:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        text:
+          type: string
+        origin:
+          type: string
+          maxLength: 200
+        date:
+          type: string
+          format: date
+          nullable: true
+    PatchedSource:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        slug:
+          type: string
+          maxLength: 60
+          pattern: ^[-a-zA-Z0-9_]+$
+        organisation:
+          type: string
+          maxLength: 120
+        priority:
+          type: integer
+          maximum: 32767
+          minimum: 0
     PatchedUser:
       type: object
       properties:
@@ -685,12 +1937,150 @@ components:
         mfa_enabled:
           type: boolean
           readOnly: true
+    PatchedVersionPatch:
+      type: object
+      properties:
+        active:
+          type: boolean
+    Preview:
+      type: object
+      properties:
+        articles:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreviewArticle'
+        warnings:
+          type: array
+          items:
+            type: string
+        preamble:
+          type: array
+          items:
+            type: string
+        dropped:
+          type: array
+          items:
+            type: string
+      required:
+      - articles
+      - dropped
+      - preamble
+      - warnings
+    PreviewArticle:
+      type: object
+      properties:
+        number:
+          type: string
+        title:
+          type: string
+        text:
+          type: string
+      required:
+      - number
+      - text
+      - title
+    PreviewUpload:
+      type: object
+      properties:
+        file:
+          type: string
+          format: uri
+      required:
+      - file
     RefreshRequest:
       type: object
       properties:
         refresh:
           type: string
           description: Body mode; cookie mode reads the cookie.
+    RoleEnum:
+      enum:
+      - user
+      - assistant
+      type: string
+      description: |-
+        * `user` - user
+        * `assistant` - assistant
+    RuleVersion:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        source:
+          type: string
+          readOnly: true
+        edition:
+          type: string
+          readOnly: true
+        language:
+          allOf:
+          - $ref: '#/components/schemas/LanguageEnum'
+          readOnly: true
+        valid_from:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        valid_to:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        active:
+          type: boolean
+          readOnly: true
+      required:
+      - active
+      - edition
+      - id
+      - language
+      - source
+      - valid_from
+      - valid_to
+    RuleVersionDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        source:
+          type: string
+          readOnly: true
+        edition:
+          type: string
+          readOnly: true
+        language:
+          allOf:
+          - $ref: '#/components/schemas/LanguageEnum'
+          readOnly: true
+        valid_from:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        valid_to:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        active:
+          type: boolean
+          readOnly: true
+        articles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Article'
+          readOnly: true
+      required:
+      - active
+      - articles
+      - edition
+      - id
+      - language
+      - source
+      - valid_from
+      - valid_to
     SetPassword:
       type: object
       properties:
@@ -704,6 +2094,40 @@ components:
       required:
       - key
       - new_password
+    Source:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        slug:
+          type: string
+          maxLength: 60
+          pattern: ^[-a-zA-Z0-9_]+$
+        organisation:
+          type: string
+          maxLength: 120
+        priority:
+          type: integer
+          maximum: 32767
+          minimum: 0
+      required:
+      - id
+      - name
+      - slug
+    StateEnum:
+      enum:
+      - importing
+      - ready
+      - failed
+      type: string
+      description: |-
+        * `importing` - importing
+        * `ready` - ready
+        * `failed` - failed
     TokenRefreshResponse:
       type: object
       properties:
@@ -778,6 +2202,30 @@ components:
       - id
       - is_superuser
       - mfa_enabled
+    VersionUpload:
+      type: object
+      properties:
+        file:
+          type: string
+          format: uri
+        source:
+          type: integer
+        edition:
+          type: string
+          maxLength: 60
+        language:
+          $ref: '#/components/schemas/LanguageEnum'
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type: string
+          format: date
+      required:
+      - edition
+      - file
+      - language
+      - source
   securitySchemes:
     jwtAuth:
       type: http

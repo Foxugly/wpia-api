@@ -12,3 +12,4 @@ from config.settings import *  # noqa: E402, F403
 
 # Mails synchronously: tests read mail.outbox right after the request.
 WPIA_MAIL_ASYNC = False
+WPIA_JOBS_ASYNC = False
