@@ -1,6 +1,13 @@
 from django.urls import path
 
-from apps.api.views import admin_rules, admin_usage, admin_users, chat, rules
+from apps.api.views import (
+    admin_articles,
+    admin_rules,
+    admin_usage,
+    admin_users,
+    chat,
+    rules,
+)
 
 urlpatterns = [
     path("ask/", chat.AskView.as_view()),
@@ -18,6 +25,7 @@ urlpatterns = [
     path("admin/plans/<int:pk>/", admin_users.PlanDetailView.as_view()),
     path("admin/usage/", admin_usage.UsageStatsView.as_view()),
     path("admin/usage/questions/", admin_usage.QuestionCostListView.as_view()),
+    path("admin/articles/<int:pk>/", admin_articles.ArticleIncludedView.as_view()),
     path("admin/sources/", admin_rules.SourceListView.as_view()),
     path("admin/sources/<int:pk>/", admin_rules.SourceDetailView.as_view()),
     path("admin/versions/", admin_rules.VersionListView.as_view()),

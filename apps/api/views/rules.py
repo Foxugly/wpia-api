@@ -6,7 +6,7 @@ from typing import Any
 
 from django.db.models import Q, QuerySet
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_field
 from rest_framework import generics, serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from apps.chat.models import MessageCitation
 from apps.chat.throttles import SearchRateThrottle
 from apps.rules.models import Interpretation, RuleArticle, RuleVersion
+from apps.rules.tree import included_points, whole_text
 from apps.search.search import search
 
 
@@ -44,11 +45,21 @@ class ArticleSerializer(serializers.ModelSerializer[RuleArticle]):
 
 
 class RuleVersionDetailSerializer(RuleVersionSerializer):
-    articles = ArticleSerializer(many=True, read_only=True)
+    #: The rules, each with its included points (apps.rules.tree).
+    articles = serializers.SerializerMethodField()
 
     class Meta(RuleVersionSerializer.Meta):
         fields = [*RuleVersionSerializer.Meta.fields, "articles"]
         read_only_fields = fields
+
+    @extend_schema_field(ArticleSerializer(many=True))
+    def get_articles(self, version: RuleVersion) -> list[dict[str, Any]]:
+        included = included_points(version)
+        rules = [a for a in version.articles.all() if not a.included]
+        out = ArticleSerializer(rules, many=True).data
+        for row, rule in zip(out, rules, strict=True):
+            row["text"] = whole_text(rule, included)
+        return list(out)
 
 
 class InterpretationOutSerializer(serializers.ModelSerializer[Interpretation]):
@@ -58,13 +69,39 @@ class InterpretationOutSerializer(serializers.ModelSerializer[Interpretation]):
         read_only_fields = fields
 
 
+class SubArticleSerializer(serializers.ModelSerializer[RuleArticle]):
+    #: Its own text with the points included in it.
+    text = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = RuleArticle
+        fields = ["id", "number", "title", "included", "text"]
+        read_only_fields = fields
+
+
 class ArticleDetailSerializer(ArticleSerializer):
     version = RuleVersionSerializer(read_only=True)
     interpretations = InterpretationOutSerializer(many=True, read_only=True)
+    #: Its direct sub-articles: included ones are part of this rule.
+    children = serializers.SerializerMethodField()
 
     class Meta(ArticleSerializer.Meta):
-        fields = [*ArticleSerializer.Meta.fields, "version", "interpretations"]
+        fields = [
+            *ArticleSerializer.Meta.fields,
+            "included",
+            "version",
+            "interpretations",
+            "children",
+        ]
         read_only_fields = fields
+
+    @extend_schema_field(SubArticleSerializer(many=True))
+    def get_children(self, article: RuleArticle) -> list[dict[str, Any]]:
+        included = included_points(article.version)
+        children = list(article.children.order_by("position"))
+        for child in children:
+            child.text = whole_text(child, included)
+        return list(SubArticleSerializer(children, many=True).data)
 
 
 class HitSerializer(serializers.Serializer[Any]):

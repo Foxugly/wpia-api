@@ -269,15 +269,13 @@ with a cap.
 """
 
 
-def test_below_the_third_level_points_stay_in_their_rule() -> None:
+def test_below_the_third_level_points_are_included_in_their_rule() -> None:
     parsed = parse_rules(FOLDED.encode(), "rules.md")
-    assert numbers(parsed) == ["2", "2.2", "2.2.2", "2.2.3"]
+    assert numbers(parsed) == [
+        "2", "2.2", "2.2.2", "2.2.2.1", "2.2.2.2", "2.2.2.2.1", "2.2.3"
+    ]  # fmt: skip
+    included = {a.number for a in parsed.articles if a.included}
+    assert included == {"2.2.2.1", "2.2.2.2", "2.2.2.2.1"}
     by = {a.number: a for a in parsed.articles}
-    assert by["2.2.2"].text == (
-        "Each start list must include:\n"
-        "2.2.2.1 twelve field players;\n"
-        "2.2.2.2 one goalkeeper,\n"
-        "with a cap.\n"
-        "2.2.2.2.1 A red cap."
-    )
-    assert by["2.2.3"].text == "Other rule."
+    assert by["2.2.2"].text == "Each start list must include:"
+    assert by["2.2.2.2"].text == "one goalkeeper,\nwith a cap."

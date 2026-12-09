@@ -7,6 +7,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from django.conf import settings
 from django.contrib.postgres.search import SearchVector
@@ -17,6 +18,7 @@ from django.db.models import Q, QuerySet
 from apps.api.errors import ServiceError
 from apps.rules.models import Interpretation, RuleArticle, RuleSource, RuleVersion
 from apps.rules.parser import ParsedRules, ParseError, parse_rules, split_text
+from apps.rules.tree import included_points, reader, whole_text
 from apps.search.embeddings import embed
 from apps.search.models import TEXT_CONFIG, Chunk
 
@@ -107,47 +109,31 @@ def _context(article: RuleArticle) -> list[str]:
     return [article.section, *lines]
 
 
-def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
-    # Embeddings of the articles about to be replaced, kept when the text is the same.
-    known = {
+def _known(version: RuleVersion) -> dict[tuple[str, str], Any]:
+    """Embeddings already computed in this version, by text: kept for the same text."""
+    return {
         (digest, model): vector
         for digest, model, vector in Chunk.objects.filter(article__version=version)
         .exclude(embedding=None)
         .values_list("text_hash", "embedding_model", "embedding")
     }
-    # In place, by number: interpretations and citations keep their article.
-    old = {a.number: a for a in version.articles.all()}
-    gone = version.articles.exclude(number__in=[a.number for a in parsed.articles])
-    lost = Interpretation.objects.filter(article__in=gone)
-    if lost.exists():
-        numbers = ", ".join(sorted({i.article.number for i in lost}))
-        raise ServiceError(
-            "interpretations_lost",
-            f"Articles with interpretations are missing from this file: {numbers}",
-        )
-    by_number: dict[str, RuleArticle] = {}
-    for position, item in enumerate(parsed.articles):
-        article = old.get(item.number) or RuleArticle(
-            version=version, number=item.number
-        )
-        article.title = item.title
-        article.section = item.section
-        article.parent = by_number[item.parent] if item.parent else None
-        article.position = position
-        article.text = item.text
-        article.save()
-        by_number[item.number] = article
-    # Now that no kept article has a deleted parent.
-    gone.delete()
-    Chunk.objects.filter(article__version=version).delete()
+
+
+def _rechunk(
+    version: RuleVersion, articles: list[RuleArticle], known: dict[Any, Any]
+) -> None:
+    """The chunks of these articles, from their whole text; none for an included one."""
+    Chunk.objects.filter(article__in=articles).delete()
+    included = included_points(version)
     model = settings.VOYAGE_MODEL
     chunks = []
-    for article in by_number.values():
+    for article in articles:
+        if article.included:
+            continue
         heading = f"{article.number} {article.title}".strip()
         context = _context(article)
-        for position, piece in enumerate(split_text(article.text)):
+        for position, piece in enumerate(split_text(whole_text(article, included))):
             # What is searched: the piece under its number, headings and parents.
-            # What is shown is always the article's own text.
             text = "\n".join(p for p in (*context, heading, piece) if p)
             digest = hashlib.sha256(text.encode()).hexdigest()
             vector = known.get((digest, model))
@@ -162,9 +148,65 @@ def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
                 )
             )
     Chunk.objects.bulk_create(chunks)
-    Chunk.objects.filter(article__version=version).update(
+    Chunk.objects.filter(article__in=articles).update(
         search=SearchVector("text", config=TEXT_CONFIG[version.language])
     )
+
+
+def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
+    known = _known(version)
+    # In place, by number: interpretations and citations keep their article.
+    old = {a.number: a for a in version.articles.all()}
+    gone = version.articles.exclude(number__in=[a.number for a in parsed.articles])
+    lost = Interpretation.objects.filter(article__in=gone)
+    if lost.exists():
+        numbers = ", ".join(sorted({i.article.number for i in lost}))
+        raise ServiceError(
+            "interpretations_lost",
+            f"Articles with interpretations are missing from this file: {numbers}",
+        )
+    by_number: dict[str, RuleArticle] = {}
+    for position, item in enumerate(parsed.articles):
+        article = old.get(item.number)
+        if article is None:
+            article = RuleArticle(
+                version=version, number=item.number, included=item.included
+            )
+        # else: the superadmin's choice (included or not) stays.
+        article.title = item.title
+        article.section = item.section
+        article.parent = by_number[item.parent] if item.parent else None
+        article.included = article.included and article.parent is not None
+        article.position = position
+        article.text = item.text
+        article.save()
+        by_number[item.number] = article
+    # Now that no kept article has a deleted parent.
+    gone.delete()
+    Chunk.objects.filter(article__version=version).delete()
+    _rechunk(version, list(by_number.values()), known)
+
+
+def set_included(article: RuleArticle, included: bool) -> RuleArticle:
+    """Read the article as part of its parent's rule, or as a rule of its own."""
+    if article.parent_id is None:
+        raise ServiceError(
+            "article_without_parent", "This article has no parent to be part of."
+        )
+    version = article.version
+    with transaction.atomic():
+        RuleSource.objects.select_for_update().get(pk=version.source_id)
+        article.refresh_from_db()
+        known = _known(version)
+        article.included = included
+        article.save(update_fields=["included"])
+        _rechunk(version, [reader(article.parent), article], known)  # type: ignore[arg-type]
+    try:
+        embed_version(version)
+    except ServiceError as exc:
+        # The words and numbers still find it; « Indexer » computes the rest.
+        LOGGER.warning("Embeddings after a (dis)association: %s", exc.code)
+    return article
 
 
 def not_embedded(version: RuleVersion) -> QuerySet[Chunk]:

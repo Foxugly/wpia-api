@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from apps.rules.models import Interpretation, RuleArticle, RuleVersion
+from apps.rules.tree import whole_text
 from apps.search.search import Hit
 
 #: An article is read with its parent as long as the whole stays under this.
@@ -20,13 +21,16 @@ class Block:
 
     article: RuleArticle
     interpretation: Interpretation | None = None
+    #: The article's text with its included points (apps.rules.tree).
+    body: str | None = None
 
     @property
     def text(self) -> str:
         if self.interpretation:
             return f"{self.interpretation.title}\n{self.interpretation.text}"
         heading = f"{self.article.number} {self.article.title}".strip()
-        return f"{heading}\n{self.article.text}".strip()
+        body = self.article.text if self.body is None else self.body
+        return f"{heading}\n{body}".strip()
 
     @property
     def key(self) -> tuple[int, int | None]:
@@ -65,10 +69,21 @@ class _Tree:
         self.version = version
         self.articles = {a.pk: a for a in version.articles.order_by("position")}
         self.children: dict[int, list[RuleArticle]] = defaultdict(list)
+        #: Included points, read within their rule (apps.rules.tree).
+        self.points: dict[int, list[RuleArticle]] = defaultdict(list)
         for article in self.articles.values():
             article.version = version  # no query per article
             if article.parent_id:
-                self.children[article.parent_id].append(article)
+                kind = self.points if article.included else self.children
+                kind[article.parent_id].append(article)
+        self.bodies = {
+            pk: whole_text(a, self.points) for pk, a in self.articles.items()
+        }
+
+    def reader(self, article: RuleArticle) -> RuleArticle:
+        while article.included and article.parent_id in self.articles:
+            article = self.articles[article.parent_id]  # type: ignore[index]
+        return article
 
     def under(self, article: RuleArticle) -> Iterator[RuleArticle]:
         yield article
@@ -76,7 +91,7 @@ class _Tree:
             yield from self.under(child)
 
     def size(self, article: RuleArticle) -> int:
-        return sum(len(a.title) + len(a.text) for a in self.under(article))
+        return sum(len(a.title) + len(self.bodies[a.pk]) for a in self.under(article))
 
     def above(self, article: RuleArticle) -> list[RuleArticle]:
         out: list[RuleArticle] = []
@@ -101,11 +116,11 @@ class _Tree:
         out = Passage(edition(self.version), "\n".join(c for c in context if c))
         size = 0
         for member in self.under(root):
-            size += len(member.title) + len(member.text)
+            size += len(member.title) + len(self.bodies[member.pk])
             # Always the root itself, however long.
             if out.blocks and size > MAX_PASSAGE:
                 break
-            out.blocks.append(Block(member))
+            out.blocks.append(Block(member, body=self.bodies[member.pk]))
         return out
 
 
@@ -124,15 +139,25 @@ def passages(hits: list[Hit]) -> list[Passage]:
         if hit.version.pk not in trees:
             trees[hit.version.pk] = _Tree(hit.version)
         tree = trees[hit.version.pk]
-        passage = tree.passage(tree.articles.get(article.pk, article))
+        article = tree.reader(tree.articles.get(article.pk, article))
+        if article.pk in seen:
+            continue
+        passage = tree.passage(article)
         passage.blocks = [b for b in passage.blocks if b.article.pk not in seen]
         seen |= {b.article.pk for b in passage.blocks}
         total += sum(len(b.text) for b in passage.blocks)
         out.append(passage)
     # The official interpretations of everything read, right after their article.
+    # Those of an included point go with the rule it is part of.
+    owner = {
+        pk: tree.reader(a).pk
+        for tree in trees.values()
+        for pk, a in tree.articles.items()
+        if tree.reader(a).pk in seen
+    }
     notes: dict[int, list[Interpretation]] = defaultdict(list)
-    for note in Interpretation.objects.filter(article__in=seen):
-        notes[note.article_id].append(note)
+    for note in Interpretation.objects.filter(article__in=owner):
+        notes[owner[note.article_id]].append(note)
     for passage in out:
         passage.blocks = [
             b
