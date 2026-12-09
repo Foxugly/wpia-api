@@ -12,6 +12,8 @@ from pgvector.django import VectorField
 
 #: Voyage `voyage-4-large` default. Changing it means a migration + re-embedding.
 EMBEDDING_DIMENSIONS = 1024
+#: PostgreSQL text search configuration of each rule language.
+TEXT_CONFIG = {"en": "english", "fr": "french", "nl": "dutch"}
 
 
 class Chunk(models.Model):
