@@ -175,8 +175,28 @@ def test_an_answer_without_citation_is_not_covered(
 def test_nothing_found_never_calls_claude(version, conversation, claude) -> None:
     ask(conversation, "tiramisu")
     message = answered(conversation)
-    assert (message.text, message.covered) == (answer.NOT_COVERED, False)
+    assert (message.text, message.covered) == (answer.NOT_COVERED["fr"], False)
     assert not claude.calls and not AIUsage.objects.exists()
+
+
+def test_claude_answers_in_the_language_of_the_question(
+    version, conversation, claude
+) -> None:
+    ask(conversation)
+    system = str(claude.calls[-1]["system"])
+    assert "en français" not in system
+    assert "langue de la question" in system
+
+
+@pytest.mark.parametrize(
+    ("ui", "start"), [("en", "This question"), ("nl", "Deze vraag"), ("fr", "Cette")]
+)
+def test_not_covered_speaks_the_reader_s_language(version, db, ui, start) -> None:
+    conversation = Conversation.objects.create(
+        user=make_user(f"{ui}@x.be", ui_language=ui)
+    )
+    ask(conversation, "tiramisu")
+    assert answered(conversation).text.startswith(start)
 
 
 def test_claude_reads_the_article_among_its_siblings(
