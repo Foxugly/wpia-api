@@ -528,10 +528,25 @@ paths:
         schema:
           type: integer
       - in: query
+        name: plan
+        schema:
+          type: string
+        description: A plan id, or `none` for the accounts without one
+      - in: query
         name: q
         schema:
           type: string
-        description: Email contains
+        description: Email or name contains
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - active
+          - blocked
+          - invited
+        description: 'active: can sign in; blocked: deactivated; invited: no password
+          chosen yet'
       tags:
       - admin
       security:
@@ -599,6 +614,23 @@ paths:
               schema:
                 $ref: '#/components/schemas/AccountOut'
           description: ''
+    delete:
+      operationId: admin_users_delete
+      description: Delete an account and its conversations. Its AI costs stay, anonymous.
+        Never yourself nor a superadmin.
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/admin/versions/:
     get:
       operationId: admin_versions_list
@@ -2061,6 +2093,12 @@ components:
     PatchedAccountPatch:
       type: object
       properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
         is_active:
           type: boolean
         plan:
@@ -2216,7 +2254,19 @@ components:
           readOnly: true
     PatchedVersionPatch:
       type: object
+      description: 'Every field optional: the metadata, and/or (de)activation.'
       properties:
+        edition:
+          type: string
+          maxLength: 60
+        valid_from:
+          type: string
+          format: date
+          nullable: true
+        valid_to:
+          type: string
+          format: date
+          nullable: true
         active:
           type: boolean
     Plan:

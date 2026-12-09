@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
@@ -113,7 +114,32 @@ class PreviewSerializer(serializers.Serializer[Any]):
 
 
 class VersionPatchSerializer(serializers.Serializer[dict[str, Any]]):
-    active = serializers.BooleanField()
+    """Every field optional: the metadata, and/or (de)activation."""
+
+    edition = serializers.CharField(max_length=60, required=False)
+    valid_from = serializers.DateField(allow_null=True, required=False)
+    valid_to = serializers.DateField(allow_null=True, required=False)
+    active = serializers.BooleanField(required=False)
+
+
+def _edit(version: RuleVersion, data: dict[str, Any]) -> None:
+    """Change the edition and validity dates (the file stays as imported)."""
+    fields = [f for f in ("edition", "valid_from", "valid_to") if f in data]
+    if not fields:
+        return
+    for field in fields:
+        setattr(version, field, data[field])
+    start, end = version.valid_from, version.valid_to
+    if start and end and end < start:
+        raise ServiceError("invalid_dates", "valid_to is before valid_from.")
+    same = RuleVersion.objects.filter(
+        source=version.source_id, language=version.language, edition=version.edition
+    ).exclude(pk=version.pk)
+    if same.exists():
+        raise ServiceError(
+            "version_exists", "This source already has this edition in this language."
+        )
+    version.save(update_fields=[*fields, "updated_at"])
 
 
 def _versions() -> QuerySet[RuleVersion]:
@@ -184,8 +210,12 @@ class VersionDetailView(SuperadminView):
     def patch(self, request: Request, pk: int) -> Response:
         s = VersionPatchSerializer(data=request.data)
         s.is_valid(raise_exception=True)
+        data = s.validated_data
         version = get_object_or_404(RuleVersion, pk=pk)
-        (activate if s.validated_data["active"] else deactivate)(version)
+        with transaction.atomic():  # all or nothing
+            _edit(version, data)
+            if "active" in data:
+                (activate if data["active"] else deactivate)(version)
         return Response(_out(pk))
 
     @extend_schema(operation_id="admin_versions_delete", responses={204: None})
