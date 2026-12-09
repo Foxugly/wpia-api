@@ -38,6 +38,9 @@ langue et par source, puis, avec les embeddings, la distribution des distances c
 (articles attendus, autres résultats, hors sujet) et un `SEARCH_MAX_DISTANCE` suggéré
 (95 % des articles attendus sous le seuil). Sous un seuil (`--min-recall 0.8`,
 `--min-mrr 0.6`, appliqués au total et à chaque groupe), la commande sort en erreur.
+Par défaut (`--as-answer`), elle mesure ce qu'une réponse lit : les k premiers résultats
+et le même numéro dans les autres règlements (`counterparts`) ; le rapport donne ce mode
+et le nombre de passages lus. `--raw-search` mesure la recherche seule (k résultats).
 
     manage.py run_eval tests/fixtures/questions-fictif.yaml --rules tests/fixtures/extrait-fictif.md
     manage.py run_eval --min-recall 0.8      # eval/questions.yaml, règlements en vigueur

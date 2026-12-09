@@ -170,9 +170,10 @@ def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
     # In place, by number: interpretations and citations keep their article.
     old = {a.number: a for a in version.articles.all()}
     gone = version.articles.exclude(number__in=[a.number for a in parsed.articles])
-    lost = Interpretation.objects.filter(article__in=gone)
+    # Each article an interpretation is about must stay, even if it has others.
+    lost = gone.filter(interpretations__isnull=False).distinct()
     if lost.exists():
-        numbers = ", ".join(sorted({i.article.number for i in lost}))
+        numbers = ", ".join(sorted(a.number for a in lost))
         raise ServiceError(
             "interpretations_lost",
             f"Articles with interpretations are missing from this file: {numbers}",
@@ -223,7 +224,7 @@ def set_included(article: RuleArticle, included: bool) -> RuleArticle:
 
 def not_embedded(version: RuleVersion) -> QuerySet[Chunk]:
     return Chunk.objects.filter(
-        Q(article__version=version) | Q(interpretation__article__version=version)
+        Q(article__version=version) | Q(interpretation__version=version)
     ).exclude(embedding__isnull=False, embedding_model=settings.VOYAGE_MODEL)
 
 
@@ -335,13 +336,39 @@ def activate(version: RuleVersion) -> None:
         version.save(update_fields=["active", "updated_at"])
 
 
+def save_interpretation(
+    interpretation: Interpretation, articles: list[RuleArticle]
+) -> Interpretation:
+    """Save it about these articles, and make it searchable.
+
+    An included point is read within its rule (apps.rules.tree): it stands for
+    that rule, as in the article tree the superadmin picks from."""
+    rules = list({a.pk: a for a in (reader(a) for a in articles)}.values())
+    if not rules:
+        raise ServiceError(
+            "interpretation_without_article",
+            "An interpretation is about one article at least.",
+        )
+    if len({a.version_id for a in rules}) > 1:
+        raise ServiceError(
+            "interpretation_versions_mixed",
+            "All the articles of an interpretation must be in the same version.",
+        )
+    with transaction.atomic():
+        interpretation.version_id = rules[0].version_id
+        interpretation.save()
+        interpretation.articles.set(rules)
+    index_interpretation(interpretation)
+    return interpretation
+
+
 def index_interpretation(interpretation: Interpretation) -> None:
     """Make an interpretation searchable (call it after each change)."""
-    article = interpretation.article
-    heading = f"{article.number} {article.title}".strip()
+    articles = interpretation.ordered_articles()
+    headings = [f"{a.number} {a.title}".strip() for a in articles]
     chunks = []
     for position, piece in enumerate(split_text(interpretation.text)):
-        text = "\n".join([heading, interpretation.title, piece])
+        text = "\n".join([*headings, interpretation.title, piece])
         digest = hashlib.sha256(text.encode()).hexdigest()
         chunks.append(
             Chunk(
@@ -355,7 +382,9 @@ def index_interpretation(interpretation: Interpretation) -> None:
         interpretation.chunks.all().delete()
         Chunk.objects.bulk_create(chunks)
         interpretation.chunks.update(
-            search=SearchVector("text", config=TEXT_CONFIG[article.version.language])
+            search=SearchVector(
+                "text", config=TEXT_CONFIG[interpretation.version.language]
+            )
         )
     # After the commit: without its embedding, its words still find it.
     try:

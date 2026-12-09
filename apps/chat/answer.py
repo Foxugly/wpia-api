@@ -110,8 +110,15 @@ def _state() -> list[str]:
             f"{version.pk} {version.updated_at.isoformat()} "
             f"{list(included.values_list('pk', flat=True))}"
         )
-    notes = Interpretation.objects.filter(article__version__in=versions).order_by("pk")
-    out += map(repr, notes.values_list("pk", "article", "title", "text", "date"))
+    notes = (
+        Interpretation.objects.filter(version__in=versions)
+        .prefetch_related("articles")
+        .order_by("pk")
+    )
+    out += (
+        repr((n.pk, sorted(a.pk for a in n.articles.all()), n.title, n.text, n.date))
+        for n in notes
+    )
     return out
 
 

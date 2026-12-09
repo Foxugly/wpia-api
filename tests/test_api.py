@@ -17,9 +17,9 @@ from rest_framework.test import APIClient
 
 from apps.api.errors import ServiceError
 from apps.chat.models import Conversation, Feedback, Message, MessageCitation
-from apps.rules.models import Interpretation, RuleSource, RuleVersion
+from apps.rules.models import RuleArticle, RuleSource, RuleVersion
 from apps.search.models import Chunk, GlossaryTerm
-from tests.factories import client_for, make_admin, make_user
+from tests.factories import client_for, make_admin, make_note, make_user
 from tests.test_answer import RULES, claude, version  # noqa: F401
 
 pytestmark = pytest.mark.django_db
@@ -183,8 +183,10 @@ def test_reading_the_rules_in_force(api, version) -> None:  # noqa: F811
     articles = api.get(f"{API}rules/{version.pk}/").json()["articles"]
     assert [a["number"] for a in articles][:3] == ["1", "1.1", "1.1.1"]
     assert articles[2]["parent"] == articles[1]["id"]
-    Interpretation.objects.create(
-        article_id=articles[2]["id"], title="Case 7", text="Really white."
+    make_note(
+        RuleArticle.objects.get(pk=articles[2]["id"]),
+        title="Case 7",
+        text="Really white.",
     )
     detail = api.get(f"{API}articles/{articles[2]['id']}/").json()
     assert detail["text"] == "white; and"
@@ -291,7 +293,7 @@ def test_sources(admin) -> None:
 
 def test_interpretations_are_searchable_at_once(admin, api, version) -> None:  # noqa: F811
     article = version.articles.get(number="2.1")
-    body = {"article": article.pk, "title": "Case 7", "text": "Juggling."}
+    body = {"articles": [article.pk], "title": "Case 7", "text": "Juggling."}
     response = admin.post(f"{API}admin/interpretations/", body, format="json")
     assert response.status_code == 201, response.content
     assert api.get(f"{API}rules/search/", {"q": "juggling"}).json()[0]["number"] == (
@@ -346,7 +348,7 @@ def test_a_citation_links_to_the_rule_it_is_read_in(api, user, version) -> None:
 
     rule = version.articles.get(number="1.1")
     point = version.articles.get(number="1.1.1")
-    note = Interpretation.objects.create(article=point, title="Case", text="t")
+    note = make_note(point, title="Case", text="t")
     conversation = Conversation.objects.create(user=user)
     message = Message.objects.create(
         conversation=conversation, role="assistant", text="a [1][2]"

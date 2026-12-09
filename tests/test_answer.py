@@ -15,11 +15,11 @@ from apps.api.errors import ServiceError
 from apps.chat import answer
 from apps.chat.models import Conversation, Message
 from apps.chat.passages import MAX_PASSAGE, passages
-from apps.rules.models import Interpretation, RuleSource
+from apps.rules.models import RuleSource
 from apps.rules.services import activate, import_rules
 from apps.search.models import EMBEDDING_DIMENSIONS
 from apps.search.search import Hit
-from tests.factories import make_user
+from tests.factories import make_note, make_user
 
 RULES = """# 1 THE FIELD
 
@@ -228,9 +228,7 @@ def test_passages_do_not_repeat_and_stay_short(version) -> None:
 
 
 def test_interpretations_follow_their_article(version, conversation, claude) -> None:
-    note = Interpretation.objects.create(
-        article=version.articles.get(number="2.1"), title="Case 7", text="Twice."
-    )
+    note = make_note(version.articles.get(number="2.1"), title="Case 7", text="Twice.")
     claude.script = [("A", [cite(0, 2)])]
     ask(conversation)
     citation = answered(conversation).citations.get()
@@ -509,9 +507,7 @@ def test_new_rules_or_interpretations_need_a_new_answer(
     from apps.rules.services import set_included
 
     ask(conversation)
-    note = Interpretation.objects.create(
-        article=version.articles.get(number="2.1"), title="Case 7", text="Twice."
-    )
+    note = make_note(version.articles.get(number="2.1"), title="Case 7", text="Twice.")
     ask(other_conversation())
     note.text = "Three times."
     note.save()

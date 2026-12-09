@@ -28,7 +28,13 @@ from apps.rules.services import import_rules
 from apps.rules.tree import reader
 from apps.search import search as searching
 from apps.search.models import Chunk
-from apps.search.search import Hit, query_text, search, searched_versions
+from apps.search.search import (
+    Hit,
+    counterparts,
+    query_text,
+    search,
+    searched_versions,
+)
 
 QUESTIONS = Path(settings.BASE_DIR) / "eval" / "questions.yaml"
 #: Expected articles in any source (a plain list in the file).
@@ -208,6 +214,21 @@ class Command(BaseCommand):
             metavar="KEY=SLUG",
             help="the source the file calls KEY has this slug in the database",
         )
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument(
+            "--as-answer",
+            dest="as_answer",
+            action="store_true",
+            default=True,
+            help="measure what an answer reads: the hits and their counterparts "
+            "in the other rulebooks (default)",
+        )
+        mode.add_argument(
+            "--raw-search",
+            dest="as_answer",
+            action="store_false",
+            help="measure the search alone (its k results)",
+        )
         parser.add_argument(
             "--min-recall",
             type=_share,
@@ -232,19 +253,24 @@ class Command(BaseCommand):
             if user is None:
                 raise CommandError("--answers needs --user, an existing account")
         meaning = not opts["rules"] and bool(settings.VOYAGE_API_KEY)
+        as_answer = opts["as_answer"]
         if opts["rules"]:
             with transaction.atomic():
                 copy = self._try(opts["rules"])
-                self._measure(cases, opts["k"], aliases, meaning=False)
+                self._measure(
+                    cases, opts["k"], aliases, meaning=False, as_answer=as_answer
+                )
                 transaction.set_rollback(True)
                 # A rollback does not undo the copy of the file.
                 copy.delete(save=False)
         else:
-            self._measure(cases, opts["k"], aliases, meaning=meaning)
+            self._measure(
+                cases, opts["k"], aliases, meaning=meaning, as_answer=as_answer
+            )
         for case in cases if user else []:
             case.answer = self._answer(case.question, user)
         table = scores(cases)
-        self._report(cases, table, opts["k"], meaning=meaning)
+        self._report(cases, table, opts["k"], meaning=meaning, as_answer=as_answer)
         thresholds = opts["min_recall"], opts["min_mrr"]
         if not table and thresholds != (None, None):
             raise CommandError("No expected article was measured")
@@ -271,7 +297,12 @@ class Command(BaseCommand):
         return result.version.file
 
     def _measure(
-        self, cases: list[Case], k: int, aliases: dict[str, str], meaning: bool
+        self,
+        cases: list[Case],
+        k: int,
+        aliases: dict[str, str],
+        meaning: bool,
+        as_answer: bool = True,
     ) -> None:
         versions = searched_versions()
         if not versions:
@@ -308,11 +339,14 @@ class Command(BaseCommand):
                 except ServiceError as exc:
                     raise CommandError(f"Embeddings: {exc.code}") from exc
             hits = search(case.question, limit=k, meaning=meaning, vector=vector)
+            if as_answer:
+                # What an answer reads (apps.chat.answer._find): beyond k.
+                hits = counterparts(hits)
             case.hits = len(hits)
             right_hits = set()
             for rank, hit in enumerate(hits, 1):
                 for pair, (version_id, number) in targets.items():
-                    if hit.version.pk == version_id and hit.number == number:
+                    if hit.version.pk == version_id and number in hit.numbers:
                         case.ranks.setdefault(pair, rank)
                         right_hits.add(id(hit))
             if vector is None:
@@ -335,7 +369,7 @@ class Command(BaseCommand):
                 case.closest = _distance(
                     Chunk.objects.filter(
                         Q(article__version__in=versions)
-                        | Q(interpretation__article__version__in=versions)
+                        | Q(interpretation__version__in=versions)
                     ),
                     vector,
                 )
@@ -354,9 +388,28 @@ class Command(BaseCommand):
             Conversation.objects.filter(pk=pk).delete()
 
     def _report(
-        self, cases: list[Case], table: dict[str, Score], k: int, meaning: bool
+        self,
+        cases: list[Case],
+        table: dict[str, Score],
+        k: int,
+        meaning: bool,
+        as_answer: bool = True,
     ) -> None:
         lines = ["# Search evaluation", ""]
+        if as_answer:
+            lines.append(
+                f"- Mode: as an answer reads them (the {k} first results, and the "
+                "same numbers in the other rulebooks); --raw-search for the search "
+                "alone"
+            )
+        else:
+            lines.append(f"- Mode: raw search (its {k} first results)")
+        if read := [c.hits for c in cases]:
+            lines.append(
+                f"- Passages read: {sum(read) / len(read):.1f} on average, "
+                f"{max(read)} at most"
+            )
+        lines.append("")
         if not meaning:
             lines += ["**Without embeddings**: the search by meaning is off.", ""]
         if "all" in table:

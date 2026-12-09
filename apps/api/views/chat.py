@@ -30,7 +30,7 @@ from apps.search.search import MAX_QUESTION
 
 class CitationSerializer(serializers.ModelSerializer[MessageCitation]):
     #: The article page to open: the rule that contains the cited article (or the
-    #: article the interpretation is about); null once deleted.
+    #: first article the interpretation is about); null once deleted.
     link = serializers.SerializerMethodField()
 
     class Meta:
@@ -40,7 +40,7 @@ class CitationSerializer(serializers.ModelSerializer[MessageCitation]):
 
     def get_link(self, citation: MessageCitation) -> int | None:
         article = citation.article or (
-            citation.interpretation.article if citation.interpretation else None
+            citation.interpretation.first_article if citation.interpretation else None
         )
         return reader(article).pk if article else None
 
@@ -84,8 +84,8 @@ class ConversationDetailSerializer(ConversationSerializer):
     @extend_schema_field(MessageSerializer(many=True))
     def get_messages(self, conversation: Conversation) -> Any:
         citations = MessageCitation.objects.select_related(
-            "article__parent__parent", "interpretation__article__parent__parent"
-        )
+            "article__parent__parent", "interpretation"
+        ).prefetch_related("interpretation__articles__parent__parent")
         messages = conversation.messages.select_related("feedback").prefetch_related(
             Prefetch("citations", queryset=citations)
         )

@@ -130,10 +130,9 @@ def passages(hits: list[Hit]) -> list[Passage]:
     out: list[Passage] = []
     total = 0
     for hit in hits:
-        article = hit.article or (
-            hit.interpretation.article if hit.interpretation else None
-        )
-        assert article is not None  # a hit is one or the other
+        # An interpretation found: read its first article (with the others'
+        # interpretations, below).
+        article = hit.articles[0]
         if article.pk in seen or total > MAX_TOTAL:
             continue
         if hit.version.pk not in trees:
@@ -147,8 +146,9 @@ def passages(hits: list[Hit]) -> list[Passage]:
         seen |= {b.article.pk for b in passage.blocks}
         total += sum(len(b.text) for b in passage.blocks)
         out.append(passage)
-    # The official interpretations of everything read, right after their article.
-    # Those of an included point go with the rule it is part of.
+    # The official interpretations of everything read, right after their article;
+    # one about several articles read, once, after the first of them.
+    # Those of an included point (made before they were refused) go with its rule.
     owner = {
         pk: tree.reader(a).pk
         for tree in trees.values()
@@ -156,15 +156,18 @@ def passages(hits: list[Hit]) -> list[Passage]:
         if tree.reader(a).pk in seen
     }
     notes: dict[int, list[Interpretation]] = defaultdict(list)
-    for note in Interpretation.objects.filter(article__in=owner):
-        notes[owner[note.article_id]].append(note)
+    links = Interpretation.articles.through.objects.filter(rulearticle__in=owner)
+    found = Interpretation.objects.in_bulk({link.interpretation_id for link in links})
+    for link in links.order_by("interpretation"):
+        notes[owner[link.rulearticle_id]].append(found[link.interpretation_id])
+    sent: set[int] = set()
     for passage in out:
-        passage.blocks = [
-            b
-            for block in passage.blocks
-            for b in (
-                block,
-                *(Block(block.article, n) for n in notes[block.article.pk]),
-            )
-        ]
+        blocks: list[Block] = []
+        for block in passage.blocks:
+            blocks.append(block)
+            for note in notes[block.article.pk]:
+                if note.pk not in sent:
+                    sent.add(note.pk)
+                    blocks.append(Block(block.article, note))
+        passage.blocks = blocks
     return out

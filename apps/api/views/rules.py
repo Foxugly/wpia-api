@@ -160,7 +160,8 @@ class HitSerializer(serializers.Serializer[Any]):
     text = serializers.SerializerMethodField()
 
     def get_article(self, hit: Any) -> int:
-        return (hit.article or hit.interpretation.article).pk
+        """The article; an interpretation's first one."""
+        return hit.articles[0].pk  # type: ignore[no-any-return]
 
     def get_title(self, hit: Any) -> str:
         return (hit.article or hit.interpretation).title
@@ -198,7 +199,7 @@ class ArticleView(generics.RetrieveAPIView[RuleArticle]):
         )
         articles = cited.exclude(article=None).values("article")
         interpreted = cited.exclude(interpretation=None).values(
-            "interpretation__article"
+            "interpretation__articles"
         )
         mine = RuleArticle.objects.filter(
             Q(pk__in=articles) | Q(pk__in=interpreted)

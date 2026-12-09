@@ -8,11 +8,12 @@ from typing import Any
 import pytest
 
 from apps.api.errors import ServiceError
-from apps.rules.models import Interpretation, RuleSource, RuleVersion
+from apps.rules.models import RuleSource, RuleVersion
 from apps.rules.services import activate, import_rules, index_interpretation
 from apps.search import search as module
 from apps.search.models import EMBEDDING_DIMENSIONS, Chunk, GlossaryTerm
 from apps.search.search import MAX_QUESTION, search
+from tests.factories import make_note
 
 EXTRACT = Path(__file__).parent / "fixtures" / "extrait-fictif.md"
 FRENCH = """# 1 LE TERRAIN
@@ -183,8 +184,8 @@ def test_each_article_comes_once_within_the_limit() -> None:
 
 def test_an_interpretation_is_found_like_an_article() -> None:
     version = make()
-    note = Interpretation.objects.create(
-        article=version.articles.get(number="4.1"), title="Case 7", text="Splashing."
+    note = make_note(
+        version.articles.get(number="4.1"), title="Case 7", text="Splashing."
     )
     index_interpretation(note)
     hit = search("splashing")[0]
