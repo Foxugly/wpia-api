@@ -162,7 +162,7 @@ def ask(
     """`delta`s, then `done`; or `error`, which leaves no trace of the question.
 
     `day`: the question was taken from the quota (apps.chat.quota) that day; a
-    server failure gives it back, a reader who leaves does not."""
+    server failure before any text gives it back, a reader who leaves does not."""
     user = conversation.user
     earlier = list(conversation.messages.order_by("-pk")[:HISTORY])[::-1]
     previous = next((m.text for m in earlier[::-1] if m.role == Message.USER), "")
@@ -170,11 +170,12 @@ def ask(
         conversation=conversation, role=Message.USER, text=question
     )
     answered: Message | None = None
+    #: What the reader already got: once something was shown, the question is used.
+    pieces: list[str] = []
     try:
         yield "start", {"conversation": conversation.pk}
         read = passages(_find(question, previous, user))
         citations = _Citations(read)
-        pieces: list[str] = []
         source = (
             _write(read, earlier, question, user, citations) if read else [NOT_COVERED]
         )
@@ -187,13 +188,13 @@ def ask(
         answered = _save(conversation, text, citations)
         yield "done", {"message": answered.pk}
     except ServiceError as exc:
-        if day:
+        if day and not pieces:
             quota.give_back(user, day)
         yield "error", {"code": exc.code}
     except Exception:
         # The response has started: an error page is no longer possible.
         LOGGER.exception("Answering failed")
-        if day:
+        if day and not pieces:
             quota.give_back(user, day)
         yield "error", {"code": "server_error"}
     finally:

@@ -234,6 +234,31 @@ def test_a_server_failure_gives_the_question_back(version, claude) -> None:  # n
     assert quota.used(user) == 0
 
 
+def test_a_failure_after_the_text_was_shown_keeps_the_question(
+    version,  # noqa: F811
+    monkeypatch,
+) -> None:
+    user = make_user("u@x.be")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the conversation was deleted meanwhile")
+
+    monkeypatch.setattr(answer, "_save", broken)
+    day = quota.take(user)
+    got = list(answer.ask(Conversation.objects.create(user=user), "splashes", day))
+    assert got[-1] == ("error", {"code": "server_error"})
+    assert quota.used(user) == 1
+
+
+def test_only_free_accounts_count_toward_the_cap() -> None:
+    from apps.chat.models import DailyUsage
+
+    quota.take(make_user("free@x.be"))
+    quota.take(make_user("pro@x.be", plan=_plan("Pro")))
+    flags = dict(DailyUsage.objects.values_list("user__email", "free"))
+    assert flags == {"free@x.be": True, "pro@x.be": False}
+
+
 def test_a_refused_question_gives_the_slot_back(version) -> None:  # noqa: F811
     Plan.objects.filter(name="Gratuit").update(daily_questions=0)
     api = client_for(make_user("u@x.be"))

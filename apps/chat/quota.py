@@ -11,13 +11,16 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 
 from apps.accounts.models import Plan
 from apps.api.errors import ServiceError
 from apps.chat.models import DailyUsage
+
+#: pg_advisory_xact_lock key of the global cap (any constant unique to WPIA).
+GLOBAL_LOCK = 0x57504941  # "WPIA"
 
 
 def _zone() -> ZoneInfo:
@@ -81,6 +84,10 @@ def take(user: Any) -> date:
             )
         cap = settings.ASK_DAILY_GLOBAL
         if free and cap:
+            # One free question at a time is checked against the cap (held until
+            # the commit): concurrent ones cannot all slip under it.
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [GLOBAL_LOCK])
             total = DailyUsage.objects.filter(day=day, free=True).aggregate(
                 n=Sum("questions")
             )
@@ -89,7 +96,8 @@ def take(user: Any) -> date:
                     "service_busy", "The assistant is at its limit for today.", 429
                 )
         row.questions = F("questions") + 1
-        row.free = free
+        # Once counted as free, the day stays counted toward the cap.
+        row.free = row.free or free
         row.save(update_fields=["questions", "free"])
     return day
 
