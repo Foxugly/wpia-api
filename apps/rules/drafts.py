@@ -14,7 +14,13 @@ from django.db import transaction
 from apps.ai.client import structured
 from apps.api.errors import ServiceError
 from apps.chat.models import Feedback, Message
-from apps.rules.models import Interpretation, RuleArticle, RuleVersion
+from apps.rules import history
+from apps.rules.models import (
+    Interpretation,
+    InterpretationRevision,
+    RuleArticle,
+    RuleVersion,
+)
 from apps.rules.services import index_interpretation, store_interpretation
 from apps.rules.tree import reader, whole_text
 from apps.search.search import searched_versions
@@ -189,15 +195,19 @@ def draft(reply: Message, correction: str, user: Any) -> Interpretation:
     )
     with transaction.atomic():
         store_interpretation(note, articles)
+        history.record(note, InterpretationRevision.CREATE, user)
     return note
 
 
 def validate(
-    note: Interpretation, edit: Callable[[Interpretation], Any] | None = None
+    note: Interpretation,
+    edit: Callable[[Interpretation], Any] | None = None,
+    user: Any = None,
 ) -> Interpretation:
     """The draft (changed by `edit` first, in the same transaction) becomes an
     interpretation the answers read; the answer it was drafted from is handled
-    (its report too)."""
+    (its report too); the one it is the copy of (apps.rules.carry.propose) is
+    carried over."""
     with transaction.atomic():
         note = Interpretation.objects.select_for_update().get(pk=note.pk)
         if note.status != Interpretation.DRAFT:
@@ -211,5 +221,8 @@ def validate(
         if note.source_message_id:
             Message.objects.filter(pk=note.source_message_id).update(handled=True)
             Feedback.objects.filter(message=note.source_message_id).update(handled=True)
+        history.record(note, InterpretationRevision.VALIDATE, user)
+        for old in Interpretation.objects.filter(carried_to=note):
+            history.record(old, InterpretationRevision.CARRY, user)
     index_interpretation(note)
     return note

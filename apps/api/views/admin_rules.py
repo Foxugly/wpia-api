@@ -19,11 +19,12 @@ from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
 from apps.api.views.cited import PREFETCH, CitedSerializer
 from apps.chat.models import Feedback, Message
-from apps.rules import carry, drafts
+from apps.rules import carry, drafts, history
 from apps.rules.models import (
     LANGUAGES,
     EmbeddingJob,
     Interpretation,
+    InterpretationRevision,
     RuleArticle,
     RuleSource,
     RuleVersion,
@@ -353,9 +354,9 @@ class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
 
 def _notes() -> QuerySet[Interpretation]:
     return carry.with_replaced(
-        Interpretation.objects.select_related("version__source").prefetch_related(
-            "articles"
-        )
+        Interpretation.objects.select_related(
+            "version__source", "carried_to"
+        ).prefetch_related("articles")
     )
 
 
@@ -385,6 +386,10 @@ class InterpretationListView(
     InterpretationMixin, generics.ListCreateAPIView[Interpretation]
 ):
     pagination_class = Pages
+
+    def perform_create(self, serializer: Any) -> None:
+        note = serializer.save()
+        history.record(note, InterpretationRevision.CREATE, self.request.user)
 
     def get_queryset(self) -> QuerySet[Interpretation]:
         out = _notes()
@@ -429,6 +434,16 @@ class CarryArticleSerializer(serializers.ModelSerializer[RuleArticle]):
         read_only_fields = fields
 
 
+class CarrySuggestionSerializer(serializers.Serializer[Any]):
+    id = serializers.IntegerField(source="article.pk")
+    number = serializers.CharField(source="article.number")
+    title = serializers.CharField(source="article.title")
+    #: Its whole text (with its included points).
+    text = serializers.CharField(source="article.text")
+    #: Cosine similarity of the stored embeddings (1: the same meaning).
+    similarity = serializers.FloatField()
+
+
 class CarryPairSerializer(serializers.Serializer[Any]):
     number = serializers.CharField()
     old = CarryArticleSerializer()
@@ -436,6 +451,25 @@ class CarryPairSerializer(serializers.Serializer[Any]):
     new = CarryArticleSerializer(allow_null=True)
     #: The text or title differs, or the article is missing.
     changed = serializers.BooleanField()
+    #: Articles of the edition in force close in meaning, the closest first:
+    #: only when the number is missing there or its text was rewritten.
+    suggestions = CarrySuggestionSerializer(many=True)
+    #: The article to tick from the start: `new`, or a close suggestion; null:
+    #: none (the superadmin picks one).
+    choice = serializers.IntegerField(allow_null=True)
+
+
+class CarryReferenceSerializer(serializers.Serializer[Any]):
+    """An article number quoted in the title or text of the interpretation."""
+
+    number = serializers.CharField()
+    #: The article of that number in the old edition; null: none.
+    old = InterpretationArticleSerializer(allow_null=True)
+    #: Where it goes: the same number in the edition in force, or else the
+    #: closest article in meaning; null: no mapping found.
+    new = InterpretationArticleSerializer(allow_null=True)
+    #: Set when `new` is a match by meaning, not the same number.
+    similarity = serializers.FloatField(allow_null=True)
 
 
 class CarryTargetSerializer(serializers.Serializer[Any]):
@@ -446,6 +480,7 @@ class CarryTargetSerializer(serializers.Serializer[Any]):
 class CarryProposalSerializer(serializers.Serializer[Any]):
     target = CarryTargetSerializer()
     articles = CarryPairSerializer(many=True)
+    references = CarryReferenceSerializer(many=True)
 
 
 class CarrySerializer(serializers.Serializer[dict[str, Any]]):
@@ -465,7 +500,9 @@ class InterpretationCarryView(SuperadminView):
         operation_id="admin_interpretations_carry_proposal",
         description=(
             "The articles of the edition in force with the same numbers, old and "
-            "new texts side by side. 409 interpretation_not_to_carry."
+            "new texts side by side, articles close in meaning for a number "
+            "missing or rewritten, and the article numbers quoted in its text. "
+            "409 interpretation_not_to_carry."
         ),
         responses=CarryProposalSerializer,
     )
@@ -487,7 +524,7 @@ class InterpretationCarryView(SuperadminView):
         s = CarrySerializer(data=request.data)
         s.is_valid(raise_exception=True)
         fields = dict(s.validated_data)
-        copy = carry.carry(note, fields.pop("articles"), fields)
+        copy = carry.carry(note, fields.pop("articles"), fields, request.user)
         out = InterpretationSerializer(_notes().get(pk=copy.pk)).data
         return Response(out, status=status.HTTP_201_CREATED)
 
@@ -500,14 +537,98 @@ class InterpretationArchiveView(SuperadminView):
         responses=InterpretationSerializer,
     )
     def post(self, request: Request, pk: int) -> Response:
-        note = carry.archive(get_object_or_404(Interpretation, pk=pk))
+        note = carry.archive(get_object_or_404(Interpretation, pk=pk), request.user)
         return Response(InterpretationSerializer(_notes().get(pk=note.pk)).data)
+
+
+class CarryDraftSerializer(serializers.Serializer[dict[str, Any]]):
+    """The articles of the edition in force the copy is about."""
+
+    articles = serializers.PrimaryKeyRelatedField(
+        many=True, queryset=RuleArticle.objects.all(), allow_empty=False
+    )
+
+
+class InterpretationCarryDraftView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_carry_draft",
+        description=(
+            "Claude rewrites it for the articles chosen in the edition in force: "
+            "a draft there (`carried_to`, an earlier one replaced). It stays "
+            "`to_carry` until the draft is validated; carried over by hand or "
+            "archived, the draft is deleted. 409 interpretation_not_to_carry; "
+            "carry_wrong_version, ai_unavailable, ai_refused, ai_bad_output, "
+            "ai_not_configured."
+        ),
+        request=CarryDraftSerializer,
+        responses={201: InterpretationSerializer},
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        note = get_object_or_404(Interpretation, pk=pk)
+        s = CarryDraftSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        draft = carry.propose(note, s.validated_data["articles"], request.user)
+        out = InterpretationSerializer(_notes().get(pk=draft.pk)).data
+        return Response(out, status=status.HTTP_201_CREATED)
+
+
+class DiffSerializer(serializers.Serializer[Any]):
+    op = serializers.ChoiceField(choices=["equal", "insert", "delete"])
+    text = serializers.CharField()
+
+
+class RevisionArticleSerializer(serializers.Serializer[Any]):
+    id = serializers.IntegerField()
+    number = serializers.CharField()
+
+
+class RevisionSerializer(serializers.Serializer[Any]):
+    id = serializers.IntegerField(source="revision.pk")
+    at = serializers.DateTimeField(source="revision.at")
+    action = serializers.ChoiceField(
+        source="revision.action", choices=InterpretationRevision.ACTIONS
+    )
+    #: Who did it; null: before the history, or an account deleted since.
+    user = serializers.EmailField(source="revision.user.email", allow_null=True)
+    title = serializers.CharField(source="revision.title")
+    text = serializers.CharField(source="revision.text")
+    origin = serializers.CharField(source="revision.origin")
+    status = serializers.ChoiceField(
+        source="revision.status", choices=Interpretation.STATUSES
+    )
+    version_label = serializers.CharField(source="revision.version_label")
+    #: Its articles then.
+    articles = RevisionArticleSerializer(source="revision.articles", many=True)
+    #: Its text against the revision before it; null for the first.
+    diff = DiffSerializer(many=True, allow_null=True)
+
+
+class InterpretationHistoryView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_history",
+        description=(
+            "Its revisions, the latest first: one per creation, edit, "
+            "validation, carry-over and archiving, append-only."
+        ),
+        responses=RevisionSerializer(many=True),
+    )
+    def get(self, request: Request, pk: int) -> Response:
+        note = get_object_or_404(Interpretation, pk=pk)
+        rows = [
+            {"revision": revision, "diff": diff}
+            for revision, diff in history.revisions(note)
+        ]
+        return Response(RevisionSerializer(rows, many=True).data)
 
 
 class InterpretationDetailView(
     InterpretationMixin, generics.RetrieveUpdateDestroyAPIView[Interpretation]
 ):
     http_method_names = ["get", "patch", "delete", "options"]
+
+    def perform_update(self, serializer: Any) -> None:
+        note = serializer.save()
+        history.record(note, InterpretationRevision.EDIT, self.request.user)
 
 
 class DraftRequestSerializer(serializers.Serializer[dict[str, Any]]):
@@ -570,7 +691,7 @@ class InterpretationValidateView(SuperadminView):
             s.is_valid(raise_exception=True)
             s.save()
 
-        drafts.validate(note, edit)
+        drafts.validate(note, edit, request.user)
         return Response(InterpretationSerializer(_notes().get(pk=pk)).data)
 
 

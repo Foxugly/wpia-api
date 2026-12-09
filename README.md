@@ -31,6 +31,16 @@ même version. Seules les interprétations **validées** sont lues par les répo
   source et langue, ses interprétations passent « À reporter ». L'admin compare les textes
   des articles (modifié / identique / absent), puis reporte (copie liée aux nouveaux
   articles) ou archive. Jamais de report automatique : la règle a pu changer.
+  - Un numéro absent ou un article réécrit : les articles les plus proches par le sens
+    sont proposés (embeddings déjà stockés, aucun appel payant) ; cochés d'office au-delà
+    de `CARRY_TICK_SIMILARITY` (0,8), proposés au-delà de `CARRY_SUGGEST_SIMILARITY` (0,5).
+  - Les numéros d'articles cités dans le texte (« article 16.3.2 », « art. 5 »,
+    « 16.3.2 ») sont repérés ; l'écran propose de les mettre à jour.
+  - « Proposer une mise à jour (Claude) » : Claude réécrit l'interprétation pour les
+    nouveaux textes ; c'est un brouillon (coût `carry`) ; l'ancienne reste « À reporter »
+    jusqu'à sa validation. Reporter à la main ou archiver supprime ce brouillon.
+- **Historique** : chaque création, modification, validation, report et archivage garde
+  une révision (titre, texte, articles, statut, auteur, date), jamais modifiée.
 
 ## Compte de vérification visuelle
 

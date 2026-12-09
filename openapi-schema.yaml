@@ -369,7 +369,8 @@ paths:
     get:
       operationId: admin_interpretations_carry_proposal
       description: The articles of the edition in force with the same numbers, old
-        and new texts side by side. 409 interpretation_not_to_carry.
+        and new texts side by side, articles close in meaning for a number missing
+        or rewritten, and the article numbers quoted in its text. 409 interpretation_not_to_carry.
       parameters:
       - in: path
         name: id
@@ -419,6 +420,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Interpretation'
+          description: ''
+  /api/v1/admin/interpretations/{id}/carry/draft/:
+    post:
+      operationId: admin_interpretations_carry_draft
+      description: 'Claude rewrites it for the articles chosen in the edition in force:
+        a draft there (`carried_to`, an earlier one replaced). It stays `to_carry`
+        until the draft is validated; carried over by hand or archived, the draft
+        is deleted. 409 interpretation_not_to_carry; carry_wrong_version, ai_unavailable,
+        ai_refused, ai_bad_output, ai_not_configured.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarryDraft'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CarryDraft'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CarryDraft'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+  /api/v1/admin/interpretations/{id}/history/:
+    get:
+      operationId: admin_interpretations_history
+      description: 'Its revisions, the latest first: one per creation, edit, validation,
+        carry-over and archiving, append-only.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Revision'
           description: ''
   /api/v1/admin/interpretations/{id}/validate/:
     post:
@@ -1729,6 +1791,20 @@ components:
       - invited
       - plan_in_force
       - questions_today
+    ActionEnum:
+      enum:
+      - create
+      - edit
+      - validate
+      - carry
+      - archive
+      type: string
+      description: |-
+        * `create` - create
+        * `edit` - edit
+        * `validate` - validate
+        * `carry` - carry
+        * `archive` - archive
     AdminFeedback:
       type: object
       properties:
@@ -2014,6 +2090,16 @@ components:
       - number
       - text
       - title
+    CarryDraft:
+      type: object
+      description: The articles of the edition in force the copy is about.
+      properties:
+        articles:
+          type: array
+          items:
+            type: integer
+      required:
+      - articles
     CarryPair:
       type: object
       properties:
@@ -2027,11 +2113,20 @@ components:
           nullable: true
         changed:
           type: boolean
+        suggestions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrySuggestion'
+        choice:
+          type: integer
+          nullable: true
       required:
       - changed
+      - choice
       - new
       - number
       - old
+      - suggestions
     CarryProposal:
       type: object
       properties:
@@ -2041,9 +2136,57 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CarryPair'
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarryReference'
       required:
       - articles
+      - references
       - target
+    CarryReference:
+      type: object
+      description: An article number quoted in the title or text of the interpretation.
+      properties:
+        number:
+          type: string
+        old:
+          allOf:
+          - $ref: '#/components/schemas/InterpretationArticle'
+          nullable: true
+        new:
+          allOf:
+          - $ref: '#/components/schemas/InterpretationArticle'
+          nullable: true
+        similarity:
+          type: number
+          format: double
+          nullable: true
+      required:
+      - new
+      - number
+      - old
+      - similarity
+    CarrySuggestion:
+      type: object
+      properties:
+        id:
+          type: integer
+        number:
+          type: string
+        title:
+          type: string
+        text:
+          type: string
+        similarity:
+          type: number
+          format: double
+      required:
+      - id
+      - number
+      - similarity
+      - text
+      - title
     CarryTarget:
       type: object
       properties:
@@ -2176,6 +2319,16 @@ components:
           type: string
       required:
       - detail
+    Diff:
+      type: object
+      properties:
+        op:
+          $ref: '#/components/schemas/OpEnum'
+        text:
+          type: string
+      required:
+      - op
+      - text
     DraftRequest:
       type: object
       description: |-
@@ -2580,6 +2733,16 @@ components:
           maxLength: 512
       required:
       - mfa_token
+    OpEnum:
+      enum:
+      - equal
+      - insert
+      - delete
+      type: string
+      description: |-
+        * `equal` - equal
+        * `insert` - insert
+        * `delete` - delete
     PaginatedAccountOutList:
       type: object
       required:
@@ -3175,6 +3338,61 @@ components:
           default: fr
       required:
       - email
+    Revision:
+      type: object
+      properties:
+        id:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        action:
+          $ref: '#/components/schemas/ActionEnum'
+        user:
+          type: string
+          format: email
+          nullable: true
+        title:
+          type: string
+        text:
+          type: string
+        origin:
+          type: string
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        version_label:
+          type: string
+        articles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevisionArticle'
+        diff:
+          type: array
+          items:
+            $ref: '#/components/schemas/Diff'
+          nullable: true
+      required:
+      - action
+      - articles
+      - at
+      - diff
+      - id
+      - origin
+      - status
+      - text
+      - title
+      - user
+      - version_label
+    RevisionArticle:
+      type: object
+      properties:
+        id:
+          type: integer
+        number:
+          type: string
+      required:
+      - id
+      - number
     RoleEnum:
       enum:
       - user

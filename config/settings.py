@@ -226,6 +226,12 @@ AI_PRICES = {
 }
 #: Cosine distance beyond which a passage is off topic (set by run_eval).
 SEARCH_MAX_DISTANCE = float(_env("SEARCH_MAX_DISTANCE", "0.75"))
+#: Carrying an interpretation over (apps.rules.carry): an article of the new
+#: edition at least this similar (cosine, 1 - distance) to an old article that
+#: is missing or rewritten is proposed; at least CARRY_TICK_SIMILARITY, it is
+#: ticked from the start. Same embeddings as the search, no new call.
+CARRY_SUGGEST_SIMILARITY = float(_env("CARRY_SUGGEST_SIMILARITY", "0.5"))
+CARRY_TICK_SIMILARITY = float(_env("CARRY_TICK_SIMILARITY", "0.8"))
 
 # Redis db 14 is WPIA' (OPERATIONS.md §3.4): cache + throttle counters only.
 REDIS_URL = _env("REDIS_URL", "redis://127.0.0.1:6379/14")
