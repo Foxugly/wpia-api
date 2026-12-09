@@ -14,7 +14,7 @@ from django.db import transaction
 from apps.ai.client import structured
 from apps.api.errors import ServiceError
 from apps.chat.models import Feedback, Message
-from apps.rules import history
+from apps.rules import history, translate
 from apps.rules.models import (
     Interpretation,
     InterpretationRevision,
@@ -224,5 +224,7 @@ def validate(
         history.record(note, InterpretationRevision.VALIDATE, user)
         for old in Interpretation.objects.filter(carried_to=note):
             history.record(old, InterpretationRevision.CARRY, user)
+        # A new translation of one to review: that one takes its text.
+        note = translate.merge(note, user)
     index_interpretation(note)
     return note

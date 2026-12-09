@@ -228,6 +228,13 @@ paths:
           enum:
           - draft
           - validated
+      - in: query
+        name: translation
+        schema:
+          type: string
+          enum:
+          - stale
+        description: 'stale: translations to review (their source changed)'
       tags:
       - admin
       security:
@@ -256,6 +263,13 @@ paths:
           enum:
           - draft
           - validated
+      - in: query
+        name: translation
+        schema:
+          type: string
+          enum:
+          - stale
+        description: 'stale: translations to review (their source changed)'
       tags:
       - admin
       requestBody:
@@ -481,6 +495,45 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Revision'
+          description: ''
+  /api/v1/admin/interpretations/{id}/translate/:
+    post:
+      operationId: admin_interpretations_translate
+      description: 'Claude translates this validated interpretation into each other
+        language of its source and edition (active versions; never another source),
+        about the same article numbers there: drafts of its group, an earlier draft
+        replaced. A language whose translation is validated and up to date is skipped;
+        one to review gets a new draft, which replaces its text once validated. 409
+        interpretation_not_validated; ai_unavailable, ai_refused, ai_bad_output, ai_not_configured.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TranslateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TranslateRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Translation'
           description: ''
   /api/v1/admin/interpretations/{id}/validate/:
     post:
@@ -1798,6 +1851,7 @@ components:
       - validate
       - carry
       - archive
+      - translate
       type: string
       description: |-
         * `create` - create
@@ -1805,6 +1859,7 @@ components:
         * `validate` - validate
         * `carry` - carry
         * `archive` - archive
+        * `translate` - translate
     AdminFeedback:
       type: object
       properties:
@@ -2520,17 +2575,38 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        group:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        translated_from:
+          type: integer
+          readOnly: true
+          nullable: true
+        translation_stale:
+          type: boolean
+          readOnly: true
+        translations:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranslationMember'
+          readOnly: true
       required:
       - article_links
       - articles
       - author
       - carried_to
+      - group
       - id
       - source_message
       - state
       - status
       - text
       - title
+      - translated_from
+      - translation_stale
+      - translations
       - version
       - version_label
     InterpretationArticle:
@@ -2594,9 +2670,12 @@ components:
           type: integer
         drafts:
           type: integer
+        translations_stale:
+          type: integer
       required:
       - drafts
       - to_carry
+      - translations_stale
     Invite:
       type: object
       properties:
@@ -3009,6 +3088,23 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        group:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        translated_from:
+          type: integer
+          readOnly: true
+          nullable: true
+        translation_stale:
+          type: boolean
+          readOnly: true
+        translations:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranslationMember'
+          readOnly: true
     PatchedPlan:
       type: object
       properties:
@@ -3588,6 +3684,58 @@ components:
       required:
       - access
       - user
+    TranslateRequest:
+      type: object
+      properties:
+        versions:
+          type: array
+          items:
+            type: integer
+    Translation:
+      type: object
+      properties:
+        version:
+          type: integer
+        version_label:
+          type: string
+        language:
+          type: string
+        interpretation:
+          allOf:
+          - $ref: '#/components/schemas/Interpretation'
+          nullable: true
+        missing:
+          type: array
+          items:
+            type: string
+      required:
+      - interpretation
+      - language
+      - missing
+      - version
+      - version_label
+    TranslationMember:
+      type: object
+      description: One interpretation of a group of translations.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        language:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+        translation_stale:
+          type: boolean
+          readOnly: true
+      required:
+      - id
+      - language
+      - status
+      - translation_stale
     UiLanguageEnum:
       enum:
       - fr

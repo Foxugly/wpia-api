@@ -51,6 +51,10 @@ urlpatterns = [
         admin_rules.InterpretationHistoryView.as_view(),
     ),
     path(
+        "admin/interpretations/<int:pk>/translate/",
+        admin_rules.InterpretationTranslateView.as_view(),
+    ),
+    path(
         "admin/interpretations/<int:pk>/archive/",
         admin_rules.InterpretationArchiveView.as_view(),
     ),

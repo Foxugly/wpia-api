@@ -158,6 +158,19 @@ class Interpretation(models.Model):
         on_delete=models.SET_NULL,
         related_name="+",
     )
+    #: Its translations: the interpretations of a group say the same thing in the
+    #: other languages of its source and edition (apps.rules.translate); none: alone.
+    group = models.UUIDField(null=True, blank=True, db_index=True)
+    #: The one of its group it was translated from (Claude's proposal).
+    translated_from = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="translations",
+    )
+    #: Validated, then the one it was translated from changed: to review.
+    translation_stale = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["version", "-date", "pk"]
@@ -184,12 +197,14 @@ class InterpretationRevision(models.Model):
     VALIDATE = "validate"
     CARRY = "carry"
     ARCHIVE = "archive"
+    TRANSLATE = "translate"
     ACTIONS = [
         (CREATE, "create"),
         (EDIT, "edit"),
         (VALIDATE, "validate"),
         (CARRY, "carry"),
         (ARCHIVE, "archive"),
+        (TRANSLATE, "translate"),
     ]
 
     interpretation = models.ForeignKey(
