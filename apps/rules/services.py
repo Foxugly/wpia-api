@@ -92,6 +92,18 @@ def import_rules(
     return result
 
 
+def _context(article: RuleArticle) -> list[str]:
+    """The section, then the start of each parent article: « white; and » means
+    nothing without « The goal posts must be: »."""
+    lines: list[str] = []
+    parent = article.parent
+    while parent:
+        start = parent.title or parent.text.split("\n", 1)[0][:300]
+        lines.insert(0, f"{parent.number} {start}".strip())
+        parent = parent.parent
+    return [article.section, *lines]
+
+
 def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
     # Embeddings of the articles about to be replaced, kept when the text is the same.
     known = {
@@ -116,10 +128,11 @@ def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
     chunks = []
     for article in by_number.values():
         heading = f"{article.number} {article.title}".strip()
+        context = _context(article)
         for position, piece in enumerate(split_text(article.text)):
-            # What is searched: the piece under its number and headings. What is
-            # shown is always the article's own text.
-            text = "\n".join(p for p in (article.section, heading, piece) if p)
+            # What is searched: the piece under its number, headings and parents.
+            # What is shown is always the article's own text.
+            text = "\n".join(p for p in (*context, heading, piece) if p)
             digest = hashlib.sha256(text.encode()).hexdigest()
             vector = known.get((digest, model))
             chunks.append(
