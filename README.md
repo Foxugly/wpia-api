@@ -19,6 +19,26 @@ Django / DRF, PostgreSQL + pgvector. Interface : `wpia-frontend`.
 Les variables sont listées dans `.env.example` ; l'application lit l'environnement du
 processus. Les PDF des règlements vont dans `data/sources/`, ignoré par git.
 
+## Interprétations
+
+Une interprétation complète le règlement ; elle est liée à un ou plusieurs articles d'une
+même version. Seules les interprétations **validées** sont lues par les réponses.
+
+- **Brouillon de Claude** : sur une question « À traiter » ou un signalement, l'admin écrit
+  sa correction ; Claude rédige un brouillon (texte + articles) à partir de la question, de
+  la réponse et des articles cités. L'admin le relit, le corrige, puis le valide.
+- **Nouvelle édition** : quand une version est remplacée par une version active de la même
+  source et langue, ses interprétations passent « À reporter ». L'admin compare les textes
+  des articles (modifié / identique / absent), puis reporte (copie liée aux nouveaux
+  articles) ou archive. Jamais de report automatique : la règle a pu changer.
+
+## Compte de vérification visuelle
+
+`manage.py test_admin on --password-stdin | off | status` : superadmin
+`visual-check@wpia.invalid`, pour regarder les écrans de production. Le mot de passe
+arrive sur l'entrée standard uniquement ; `off` coupe aussi ses sessions
+(`deploy/README.md`).
+
 ## Importer un règlement
 
 Le **Markdown** est préférable au PDF : le texte barré (« non applicable en Belgique »)
