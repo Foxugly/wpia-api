@@ -34,6 +34,8 @@ class Message(models.Model):
     text = models.TextField()
     #: Answers only: False = « not covered by the rules provided », or no citation.
     covered = models.BooleanField(null=True, blank=True)
+    #: Answers only: the superadmin dealt with it in « Questions à traiter ».
+    handled = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
