@@ -19,7 +19,7 @@ from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
 from apps.api.views.cited import PREFETCH, CitedSerializer
 from apps.chat.models import Feedback, Message
-from apps.rules import carry, drafts, history
+from apps.rules import carry, drafts, history, translate
 from apps.rules.models import (
     LANGUAGES,
     EmbeddingJob,
@@ -286,6 +286,17 @@ class InterpretationArticleSerializer(serializers.ModelSerializer[RuleArticle]):
         read_only_fields = fields
 
 
+class TranslationMemberSerializer(serializers.ModelSerializer[Interpretation]):
+    """One interpretation of a group of translations."""
+
+    language = serializers.CharField(source="version.language", read_only=True)
+
+    class Meta:
+        model = Interpretation
+        fields = ["id", "language", "status", "translation_stale"]
+        read_only_fields = fields
+
+
 class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
     #: The articles it is about, all of one version (an included point stands
     #: for its rule): `interpretation_without_article`,
@@ -317,6 +328,10 @@ class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
             "status",
             "author",
             "source_message",
+            "group",
+            "translated_from",
+            "translation_stale",
+            "translations",
         ]
         #: `status`: a `draft` (Claude's proposal) is neither searched nor read
         #: by the answers until validated (`.../validate/`).
@@ -326,7 +341,21 @@ class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
             "status",
             "author",
             "source_message",
+            "group",
+            "translated_from",
+            "translation_stale",
         ]
+
+    #: Its group of translations (itself included), by language; empty: alone.
+    translations = serializers.SerializerMethodField()
+
+    @extend_schema_field(TranslationMemberSerializer(many=True))
+    def get_translations(self, note: Interpretation) -> list[dict[str, Any]]:
+        if note.group is None:
+            return []
+        members = translate.group_of(note).select_related("version")
+        members = sorted(members, key=lambda n: (n.version.language, n.pk))
+        return list(TranslationMemberSerializer(members, many=True).data)
 
     @extend_schema_field(serializers.ChoiceField(choices=carry.STATES))
     def get_state(self, note: Interpretation) -> str:
@@ -380,6 +409,12 @@ class InterpretationMixin(SuperadminView):
             OpenApiTypes.STR,
             enum=[Interpretation.DRAFT, Interpretation.VALIDATED],
         ),
+        OpenApiParameter(
+            "translation",
+            OpenApiTypes.STR,
+            enum=["stale"],
+            description="stale: translations to review (their source changed)",
+        ),
     ]
 )
 class InterpretationListView(
@@ -403,6 +438,11 @@ class InterpretationListView(
             out = out.filter(status=status_)
         elif status_:
             raise ServiceError("invalid_filter", "status: draft or validated.")
+        translation = self.request.query_params.get("translation")
+        if translation == "stale":
+            out = out.filter(translation_stale=True, status=Interpretation.VALIDATED)
+        elif translation:
+            raise ServiceError("invalid_filter", "translation: stale.")
         return out
 
 
@@ -411,6 +451,8 @@ class InterpretationSummarySerializer(serializers.Serializer[Any]):
     to_carry = serializers.IntegerField()
     #: Claude's drafts, not yet validated nor deleted.
     drafts = serializers.IntegerField()
+    #: Validated translations whose source changed since.
+    translations_stale = serializers.IntegerField()
 
 
 class InterpretationSummaryView(SuperadminView):
@@ -421,7 +463,12 @@ class InterpretationSummaryView(SuperadminView):
     def get(self, request: Request) -> Response:
         count = carry.to_carry(Interpretation.objects.all()).count()
         waiting = Interpretation.objects.filter(status=Interpretation.DRAFT).count()
-        return Response({"to_carry": count, "drafts": waiting})
+        stale = Interpretation.objects.filter(
+            translation_stale=True, status=Interpretation.VALIDATED
+        ).count()
+        return Response(
+            {"to_carry": count, "drafts": waiting, "translations_stale": stale}
+        )
 
 
 class CarryArticleSerializer(serializers.ModelSerializer[RuleArticle]):
@@ -627,8 +674,11 @@ class InterpretationDetailView(
     http_method_names = ["get", "patch", "delete", "options"]
 
     def perform_update(self, serializer: Any) -> None:
-        note = serializer.save()
-        history.record(note, InterpretationRevision.EDIT, self.request.user)
+        before = translate.meaning(serializer.instance)
+        with transaction.atomic():
+            note = serializer.save()
+            history.record(note, InterpretationRevision.EDIT, self.request.user)
+            translate.mark_stale(note, before)
 
 
 class DraftRequestSerializer(serializers.Serializer[dict[str, Any]]):
@@ -691,8 +741,58 @@ class InterpretationValidateView(SuperadminView):
             s.is_valid(raise_exception=True)
             s.save()
 
-        drafts.validate(note, edit, request.user)
-        return Response(InterpretationSerializer(_notes().get(pk=pk)).data)
+        # A translation of one to review: that one stays, with its text.
+        kept = drafts.validate(note, edit, request.user)
+        return Response(InterpretationSerializer(_notes().get(pk=kept.pk)).data)
+
+
+class TranslateRequestSerializer(serializers.Serializer[dict[str, Any]]):
+    #: Only these versions (to propose one again); all the others by default.
+    versions = serializers.ListField(
+        child=serializers.IntegerField(), required=False, allow_empty=False
+    )
+
+
+class TranslationSerializer(serializers.Serializer[Any]):
+    version = serializers.IntegerField(source="version.pk")
+    version_label = serializers.CharField(source="version")
+    language = serializers.CharField(source="version.language")
+    #: The draft; null when that version has none of its article numbers.
+    interpretation = InterpretationSerializer(allow_null=True)
+    #: Its article numbers missing in that version (not linked).
+    missing = serializers.ListField(child=serializers.CharField())
+
+
+class InterpretationTranslateView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_translate",
+        description=(
+            "Claude translates this validated interpretation into each other "
+            "language of its source and edition (active versions; never another "
+            "source), about the same article numbers there: drafts of its group, "
+            "an earlier draft replaced. A language whose translation is validated "
+            "and up to date is skipped; one to review gets a new draft, which "
+            "replaces its text once validated. 409 interpretation_not_validated; "
+            "ai_unavailable, ai_refused, ai_bad_output, ai_not_configured."
+        ),
+        request=TranslateRequestSerializer,
+        responses={201: TranslationSerializer(many=True)},
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        note = get_object_or_404(
+            Interpretation.objects.select_related("version"), pk=pk
+        )
+        s = TranslateRequestSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        done = translate.propose(note, request.user, s.validated_data.get("versions"))
+        drafts_ = _notes().in_bulk(
+            [t.interpretation.pk for t in done if t.interpretation]
+        )
+        for t in done:
+            if t.interpretation:
+                t.interpretation = drafts_[t.interpretation.pk]
+        out = TranslationSerializer(done, many=True).data
+        return Response(out, status=status.HTTP_201_CREATED)
 
 
 class GlossarySerializer(serializers.ModelSerializer[GlossaryTerm]):

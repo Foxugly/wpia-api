@@ -251,7 +251,11 @@ def test_claude_proposes_a_draft_on_the_new_edition(admin, claude, version) -> N
     assert note.carried_to == draft
     # Still to carry until the draft is validated.
     assert _state(admin, note) == "to_carry"
-    assert admin.get(f"{URL}summary/").json() == {"to_carry": 1, "drafts": 1}
+    assert admin.get(f"{URL}summary/").json() == {
+        "to_carry": 1,
+        "drafts": 1,
+        "translations_stale": 0,
+    }
     sent = _sent(claude)
     for part in (
         "Splashing: one exclusion.",
@@ -266,7 +270,11 @@ def test_claude_proposes_a_draft_on_the_new_edition(admin, claude, version) -> N
     # Validated: carried over.
     assert admin.post(f"{URL}{draft.pk}/validate/").status_code == 200
     assert _state(admin, note) == "carried"
-    assert admin.get(f"{URL}summary/").json() == {"to_carry": 0, "drafts": 0}
+    assert admin.get(f"{URL}summary/").json() == {
+        "to_carry": 0,
+        "drafts": 0,
+        "translations_stale": 0,
+    }
 
 
 def test_a_new_proposal_replaces_the_last_one(admin, claude, version) -> None:  # noqa: F811
