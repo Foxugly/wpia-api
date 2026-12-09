@@ -28,7 +28,27 @@ disparaît à la lecture d'un PDF. Relire d'abord la liste des articles :
 
 ## Évaluer la recherche
 
-    manage.py run_eval --rules tests/fixtures/extrait-fictif.md   # extrait inventé
-    manage.py run_eval data/questions.yaml                        # règlements en vigueur
+`eval/questions.yaml` : une quarantaine de questions (fr, nl, en ; arbitres, joueurs,
+entraîneurs ; numéros d'articles ; quelques hors sujet) avec, par source, les numéros des
+articles attendus — **jamais de texte des règlements**. La clé d'une source est son slug
+(`frbn`, `world-aquatics`) ; `--source world-aquatics=wa` si le slug en base diffère.
 
+Le rapport (Markdown) donne le rappel@k et le MRR (rang réciproque moyen) au total, par
+langue et par source, puis, avec les embeddings, la distribution des distances cosinus
+(articles attendus, autres résultats, hors sujet) et un `SEARCH_MAX_DISTANCE` suggéré
+(95 % des articles attendus sous le seuil). Sous un seuil (`--min-recall 0.8`,
+`--min-mrr 0.6`, appliqués au total et à chaque groupe), la commande sort en erreur.
+
+    manage.py run_eval tests/fixtures/questions-fictif.yaml --rules tests/fixtures/extrait-fictif.md
+    manage.py run_eval --min-recall 0.8      # eval/questions.yaml, règlements en vigueur
+
+La CI ne la lance pas sur les vrais règlements (pas de texte dans le dépôt, Voyage payant :
+une quarantaine de requêtes, quelques centimes). **Sur le serveur**, après un import ou une
+modification de la recherche, en `wpia` avec la configuration de production
+(`deploy/README.md`, « Operations ») :
+
+    sudo systemd-run --quiet --pipe --wait --collect --uid=wpia --gid=wpia       -p EnvironmentFile=/run/wpia/.env -p WorkingDirectory=/srv/wpia/wpia-api       -p UMask=0027       /srv/wpia/wpia-api/.venv/bin/python manage.py run_eval --min-recall 0.8; echo "exit $?"
+
+Un nouveau seuil se règle dans SSM (`/wpia/prod/SEARCH_MAX_DISTANCE`), puis
+`wpia-env-fetch` et `wpia-gunicorn` sont redémarrés (`deploy/README.md`, « Secret rotation »).
 Claude n'est appelé (payant) qu'avec `--answers --user <e-mail>`.

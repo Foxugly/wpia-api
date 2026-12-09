@@ -1,0 +1,24 @@
+# Questions on tests/fixtures/extrait-fictif.md (invented rules, hence in English):
+#   manage.py run_eval tests/fixtures/questions-fictif.yaml --rules tests/fixtures/extrait-fictif.md
+#
+# articles: every article the answer needs, in any source; [] = the rules do not answer.
+- question: How long is the field of play?
+  articles: ["1.1"]
+- question: How wide is the goal?
+  articles: ["1.2"]
+- question: How many players does a team have in the water?
+  articles: ["2.1"]
+- question: What cap does the goalkeeper wear?
+  articles: ["2.1.1"]
+- question: How many timeouts may a team request?
+  articles: ["2.2"]
+- question: May a player touch the ball with two hands?
+  articles: ["3.1"]
+- question: Is it a foul to delay the game?
+  articles: ["3.3"]
+- question: What happens to a player who holds an opponent?
+  articles: ["4.1"]
+- question: What does article 4.2 say?
+  articles: ["4.2"]
+- question: Who pays for the referee's dinner?
+  articles: []

@@ -7,7 +7,7 @@ from typing import Any
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, extend_schema_field
 from rest_framework import generics, serializers, status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.request import Request
@@ -18,13 +18,20 @@ from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
 from apps.api.views.cited import PREFETCH, CitedSerializer
 from apps.chat.models import Feedback, Message
-from apps.rules.models import LANGUAGES, Interpretation, RuleSource, RuleVersion
+from apps.rules.models import (
+    LANGUAGES,
+    EmbeddingJob,
+    Interpretation,
+    RuleSource,
+    RuleVersion,
+)
 from apps.rules.services import (
     activate,
     deactivate,
     delete_version,
     import_rules,
     index_interpretation,
+    mark_stale,
     not_embedded,
     parse,
     start_embedding,
@@ -52,11 +59,24 @@ class SourceDetailView(SuperadminView, generics.UpdateAPIView[RuleSource]):
     queryset = RuleSource.objects.all()
 
 
+class EmbeddingJobSerializer(serializers.ModelSerializer[EmbeddingJob]):
+    """The last embedding job: `done` of `total` passages, `error` if failed."""
+
+    updated_at = serializers.DateTimeField(source="heartbeat", read_only=True)
+
+    class Meta:
+        model = EmbeddingJob
+        fields = ["state", "done", "total", "updated_at", "error"]
+        read_only_fields = fields
+
+
 class AdminVersionSerializer(serializers.ModelSerializer[RuleVersion]):
     source_name = serializers.CharField(source="source.name", read_only=True)
     articles = serializers.IntegerField(source="article_count", read_only=True)
     #: Passages whose embedding is not computed yet (0 = can be activated).
     missing_embeddings = serializers.SerializerMethodField()
+    #: None: never computed through a job.
+    embedding = serializers.SerializerMethodField()
 
     class Meta:
         model = RuleVersion
@@ -73,12 +93,18 @@ class AdminVersionSerializer(serializers.ModelSerializer[RuleVersion]):
             "active",
             "articles",
             "missing_embeddings",
+            "embedding",
             "created_at",
         ]
         read_only_fields = fields
 
     def get_missing_embeddings(self, version: RuleVersion) -> int:
         return not_embedded(version).count()
+
+    @extend_schema_field(EmbeddingJobSerializer(allow_null=True))
+    def get_embedding(self, version: RuleVersion) -> dict[str, Any] | None:
+        job = getattr(version, "embedding_job", None)
+        return dict(EmbeddingJobSerializer(job).data) if job else None
 
 
 class VersionUploadSerializer(serializers.Serializer[dict[str, Any]]):
@@ -144,7 +170,9 @@ def _edit(version: RuleVersion, data: dict[str, Any]) -> None:
 
 
 def _versions() -> QuerySet[RuleVersion]:
-    return RuleVersion.objects.select_related("source").annotate(
+    # A job killed by a deploy is shown failed, and can be started again.
+    mark_stale()
+    return RuleVersion.objects.select_related("source", "embedding_job").annotate(
         article_count=Count("articles")
     )
 
@@ -183,7 +211,12 @@ class VersionListView(SuperadminView):
         version = import_rules(
             fields.pop("source"), data=data, name=name, with_embeddings=False, **fields
         ).version
-        start_embedding(version)
+        try:
+            start_embedding(version)
+        except ServiceError as exc:
+            # A job already running embeds the new passages too.
+            if exc.code != "embedding_running":
+                raise
         return Response(_out(version.pk), status=status.HTTP_201_CREATED)
 
 
@@ -228,7 +261,11 @@ class VersionDetailView(SuperadminView):
 class VersionEmbedView(SuperadminView):
     @extend_schema(
         operation_id="admin_versions_embed",
-        description="Compute the missing embeddings, in the background.",
+        description=(
+            "Compute the missing embeddings, in the background (idempotent). "
+            "409 embedding_running while a job runs; a job silent for 20 minutes "
+            "is shown failed (embedding_interrupted) and can be started again."
+        ),
         request=None,
         responses={202: AdminVersionSerializer},
     )
