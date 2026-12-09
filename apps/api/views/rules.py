@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, serializers
@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from apps.chat.models import MessageCitation
 from apps.chat.throttles import SearchRateThrottle
 from apps.rules.models import Interpretation, RuleArticle, RuleVersion
 from apps.search.search import search
@@ -99,13 +100,28 @@ class RuleDetailView(generics.RetrieveAPIView[RuleVersion]):
 
 
 class ArticleView(generics.RetrieveAPIView[RuleArticle]):
-    """One article, of any version: an old answer may cite an old edition."""
+    """One article in force, or of an old edition one of the user's answers cites.
+
+    Not the others: an import may never have been activated."""
 
     serializer_class = ArticleDetailSerializer
+    queryset = RuleArticle.objects.none()  # for the schema
 
-    queryset: QuerySet[RuleArticle] = RuleArticle.objects.select_related(
-        "version__source"
-    ).prefetch_related("interpretations")
+    def get_queryset(self) -> QuerySet[RuleArticle]:
+        cited = MessageCitation.objects.filter(
+            message__conversation__user=self.request.user.pk
+        )
+        articles = cited.exclude(article=None).values("article")
+        interpreted = cited.exclude(interpretation=None).values(
+            "interpretation__article"
+        )
+        return (
+            RuleArticle.objects.filter(
+                Q(version__active=True) | Q(pk__in=articles) | Q(pk__in=interpreted)
+            )
+            .select_related("version__source")
+            .prefetch_related("interpretations")
+        )
 
 
 class RuleSearchView(APIView):

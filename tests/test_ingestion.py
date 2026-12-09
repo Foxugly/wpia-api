@@ -14,7 +14,7 @@ from django.core.management import CommandError, call_command
 
 from apps.ai.models import AIUsage
 from apps.api.errors import ServiceError
-from apps.rules.models import RuleArticle, RuleSource, RuleVersion
+from apps.rules.models import Interpretation, RuleArticle, RuleSource, RuleVersion
 from apps.rules.services import activate, import_rules
 from apps.search import embeddings
 from apps.search.models import EMBEDDING_DIMENSIONS, Chunk
@@ -197,3 +197,36 @@ def test_a_chunk_carries_the_words_its_article_depends_on(source, fake) -> None:
     version = run(source, data=data).version
     chunk = version.articles.get(number="1.1.1").chunks.get()
     assert chunk.text == "1 GOALS\n1.1 The posts must be:\n1.1.1\nwhite; and"
+
+
+def _rules(source, text: str) -> None:
+    import_rules(source, edition="E", language="en", data=text.encode(), name="r.md")
+
+
+def test_a_corrected_file_keeps_the_articles_and_their_interpretations(
+    source, fake
+) -> None:
+    _rules(source, "# 1 FIELD\n\n1.1 It is wett.\n\n1.2 Old.\n\n1.2.1 Child.\n")
+    article = RuleArticle.objects.get(number="1.1")
+    note = Interpretation.objects.create(article=article, title="Case", text="Wet.")
+    _rules(source, "# 1 FIELD\n\n1.1 It is wet.\n\n1.3 New.\n")
+    article.refresh_from_db()
+    assert article.text == "It is wet."
+    assert list(article.interpretations.all()) == [note]
+    numbers = RuleArticle.objects.order_by("position").values_list("number", flat=True)
+    assert list(numbers) == ["1", "1.1", "1.3"]
+
+
+def test_a_file_that_would_lose_an_interpretation_is_refused(source, fake) -> None:
+    _rules(source, "# 1 FIELD\n\n1.1 Wet.\n\n1.2 Deep.\n")
+    article = RuleArticle.objects.get(number="1.2")
+    Interpretation.objects.create(article=article, title="Case", text="Deep.")
+    with pytest.raises(ServiceError) as err:
+        _rules(source, "# 1 FIELD\n\n1.1 Wet.\n")
+    assert err.value.code == "interpretations_lost"
+    assert Interpretation.objects.count() == 1
+
+
+def test_a_nul_character_is_not_imported(source, fake) -> None:
+    _rules(source, "# 1 FIELD\n\n1.1 W\x00et.\n")
+    assert "\x00" not in RuleArticle.objects.get(number="1.1").text

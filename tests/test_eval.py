@@ -95,3 +95,16 @@ def test_bad_arguments_are_refused(args) -> None:
 def test_bad_questions_are_refused(version, questions, text) -> None:
     with pytest.raises(CommandError):
         run(questions(text))
+
+
+def test_trying_a_file_keeps_no_copy_and_pays_nothing(
+    settings, tmp_path, monkeypatch
+) -> None:
+    settings.MEDIA_ROOT = tmp_path
+
+    def paid(*_a, **_kw):
+        raise AssertionError("embedding asked")
+
+    monkeypatch.setattr("apps.search.search.embed", paid)
+    run("--rules", EXTRACT)
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]

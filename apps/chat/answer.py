@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from django.db import transaction
+from django.db import connection, transaction
 
 from apps.ai.client import stream
 from apps.api.errors import ServiceError
@@ -114,6 +114,13 @@ class _Citations:
         )
 
 
+def _release_connection() -> None:
+    """Claude may write for minutes: PostgreSQL's few connections are shared by the
+    whole box. Django opens a new one when the answer is saved."""
+    if not connection.in_atomic_block:
+        connection.close()
+
+
 def _write(
     read: list[Passage],
     earlier: list[Message],
@@ -124,6 +131,7 @@ def _write(
     """The answer, piece by piece, with a [n] after each cited sentence."""
     content = [*map(_document, read), {"type": "text", "text": question}]
     messages = [*_history(earlier), {"role": "user", "content": content}]
+    _release_connection()
     for event in stream(system=SYSTEM, messages=messages, user=user, kind="ask"):
         if event.type == "text":
             yield event.text

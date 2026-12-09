@@ -199,6 +199,8 @@ ANTHROPIC_API_KEY = _env("ANTHROPIC_API_KEY")
 ANTHROPIC_MODEL = _env("ANTHROPIC_MODEL", "claude-opus-5-5")
 ANTHROPIC_EFFORT = _env("ANTHROPIC_EFFORT", "medium")
 ANTHROPIC_TIMEOUT_SECONDS = int(_env("ANTHROPIC_TIMEOUT_SECONDS", "90"))
+#: A whole answer, start to end.
+ANSWER_MAX_SECONDS = int(_env("ANSWER_MAX_SECONDS", "180"))
 VOYAGE_API_KEY = _env("VOYAGE_API_KEY")
 VOYAGE_MODEL = _env("VOYAGE_MODEL", "voyage-4-large")
 #: Cosine distance beyond which a passage is off topic (set by run_eval).
