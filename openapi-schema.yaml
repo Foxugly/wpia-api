@@ -833,7 +833,9 @@ paths:
   /api/v1/admin/versions/{id}/embed/:
     post:
       operationId: admin_versions_embed
-      description: Compute the missing embeddings, in the background.
+      description: Compute the missing embeddings, in the background (idempotent).
+        409 embedding_running while a job runs; a job silent for 20 minutes is shown
+        failed (embedding_interrupted) and can be started again.
       parameters:
       - in: path
         name: id
@@ -1624,6 +1626,11 @@ components:
         missing_embeddings:
           type: integer
           readOnly: true
+        embedding:
+          allOf:
+          - $ref: '#/components/schemas/EmbeddingJob'
+          nullable: true
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -1633,6 +1640,7 @@ components:
       - articles
       - created_at
       - edition
+      - embedding
       - file_name
       - id
       - language
@@ -1870,6 +1878,44 @@ components:
           maxLength: 4096
       required:
       - email
+    EmbeddingJob:
+      type: object
+      description: 'The last embedding job: `done` of `total` passages, `error` if
+        failed.'
+      properties:
+        state:
+          allOf:
+          - $ref: '#/components/schemas/EmbeddingStateEnum'
+          readOnly: true
+        done:
+          type: integer
+          readOnly: true
+        total:
+          type: integer
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        error:
+          type: string
+          readOnly: true
+      required:
+      - done
+      - error
+      - state
+      - total
+      - updated_at
+    EmbeddingStateEnum:
+      enum:
+      - running
+      - done
+      - failed
+      type: string
+      description: |-
+        * `running` - running
+        * `done` - done
+        * `failed` - failed
     Error:
       type: object
       properties:

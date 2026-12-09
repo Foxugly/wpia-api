@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 LANGUAGES = [("en", "English"), ("fr", "Français"), ("nl", "Nederlands")]
 
@@ -126,3 +127,32 @@ class Interpretation(models.Model):
 
     def __str__(self) -> str:
         return self.title
+
+
+class EmbeddingJob(models.Model):
+    """The last computation of a version's embeddings, on a background thread.
+
+    A deploy kills the thread silently: a job whose heartbeat is older than
+    `services.STALE_AFTER` is marked failed, and can be started again."""
+
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    STATES = [(RUNNING, "running"), (DONE, "done"), (FAILED, "failed")]
+
+    version = models.OneToOneField(
+        RuleVersion, on_delete=models.CASCADE, related_name="embedding_job"
+    )
+    state = models.CharField(max_length=10, choices=STATES, default=RUNNING)
+    #: Bumped at each start: an older thread still alive stops at its next step.
+    run = models.PositiveIntegerField(default=0)
+    #: Passages embedded by this run / to embed in all (done + still missing).
+    done = models.PositiveIntegerField(default=0)
+    total = models.PositiveIntegerField(default=0)
+    #: Last progress (or start, or end).
+    heartbeat = models.DateTimeField(default=timezone.now)
+    #: Error code of a failed job (`ai_unavailable`, `embedding_interrupted`…).
+    error = models.CharField(max_length=60, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.version}: {self.state}"

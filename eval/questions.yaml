@@ -1,28 +1,149 @@
-# Questions on tests/fixtures/extrait-fictif.md (invented rules, hence in English):
-#   manage.py run_eval --rules tests/fixtures/extrait-fictif.md
+# Search regression set on the rules in force (FRBN 2026-2027, World Aquatics 2026).
+# Run it on the box after an import or a search change (README, « Évaluer la recherche »):
+#   manage.py run_eval --min-recall 0.8
 #
-# For the real rules, write your own file next to the rulebooks, in data/ (never
-# committed), and run it on the versions in force:
-#   manage.py run_eval data/questions.yaml
+# Numbers only: never any rulebook text in this public repository.
 #
-# articles: every article the answer needs; [] = the rules do not answer.
-- question: How long is the field of play?
-  articles: ["1.1"]
-- question: How wide is the goal?
-  articles: ["1.2"]
-- question: How many players does a team have in the water?
-  articles: ["2.1"]
-- question: What cap does the goalkeeper wear?
-  articles: ["2.1.1"]
-- question: How many timeouts may a team request?
-  articles: ["2.2"]
-- question: May a player touch the ball with two hands?
-  articles: ["3.1"]
-- question: Is it a foul to delay the game?
-  articles: ["3.3"]
-- question: What happens to a player who holds an opponent?
-  articles: ["4.1"]
-- question: What does article 4.2 say?
-  articles: ["4.2"]
-- question: Who pays for the referee's dinner?
-  articles: []
+# articles: for each source (its slug in the database; --source KEY=SLUG maps another
+# slug), every article a good answer needs. The FRBN numbers are those of its French
+# edition, the one searched when both are active. A point read as part of its rule
+# (2.2.2.1 within 2.2.2) counts as found when its rule is. A source left out: no
+# expectation there (the FRBN strikes some World Aquatics articles).
+# articles: {} = out of scope, the rules do not answer.
+
+# --- Français ---------------------------------------------------------------
+- question: Combien de temps dure un temps mort ?
+  language: fr
+  articles: {frbn: ["5.2"], world-aquatics: ["5.2"]}
+- question: Combien de temps morts une équipe peut-elle demander par match ?
+  language: fr
+  articles: {frbn: ["5.1"], world-aquatics: ["5.1"]}
+- question: Que se passe-t-il si l'équipe qui n'a pas le ballon demande un temps mort ?
+  language: fr
+  articles: {frbn: ["5.8.1"], world-aquatics: ["5.8.1"]}
+- question: Combien de secondes une équipe peut-elle garder le ballon sans tirer au but ?
+  language: fr
+  articles: {frbn: ["9.2"], world-aquatics: ["9.2"]}
+- question: Après une exclusion, l'horloge de possession est remise à combien de secondes ?
+  language: fr
+  articles: {frbn: ["9.9"], world-aquatics: ["9.9"]}
+- question: Un joueur qui a trois fautes personnelles peut-il continuer à jouer ?
+  language: fr
+  articles: {frbn: ["17.3"], world-aquatics: ["17.3"]}
+- question: Un joueur de champ a-t-il le droit de toucher le ballon des deux mains ?
+  language: fr
+  articles: {frbn: ["8.2.11.2"], world-aquatics: ["8.2.11.2"]}
+- question: Un défenseur commet une faute dans ses 6 mètres et empêche un but probable, je siffle quoi ?
+  language: fr
+  articles: {frbn: ["11.1.1"], world-aquatics: ["11.1.1"]}
+- question: Que doit faire un joueur qui saigne pendant le match ?
+  language: fr
+  articles: {frbn: ["19.3.2"], world-aquatics: ["19.3.2"]}
+- question: De quelle couleur est le bonnet du gardien de but ?
+  language: fr
+  articles: {frbn: ["21.4.4"], world-aquatics: ["21.4.4"]}
+- question: Quelle profondeur d'eau minimale faut-il en Belgique ?
+  language: fr
+  articles: {frbn: ["FRBN 22"], world-aquatics: ["20.2.4"]}
+- question: Combien de joueurs peut-on inscrire sur la feuille de match ?
+  language: fr
+  articles: {frbn: ["2.2.2"], world-aquatics: ["2.2.2"]}
+- question: En cas d'égalité à la fin du match, y a-t-il des tirs au but en championnat ?
+  language: fr
+  articles: {frbn: ["FRBN 19"], world-aquatics: ["4.4.2"]}
+- question: Que dit l'article 10.4.4 ?
+  language: fr
+  articles: {frbn: ["10.4.4"], world-aquatics: ["10.4.4"]}
+- question: Que prévoit l'art. 18.2.3 pour l'entraîneur ?
+  language: fr
+  articles: {frbn: ["18.2.3"], world-aquatics: ["18.2.3"]}
+- question: L'entraîneur peut-il se lever et marcher le long du bassin pendant l'attaque ?
+  language: fr
+  articles: {frbn: ["2.4.2.1"], world-aquatics: ["2.4.2.1"]}
+- question: Combien doit peser le ballon ?
+  language: fr
+  articles: {frbn: ["21.2.2"], world-aquatics: ["21.2.2"]}
+- question: Où va le joueur exclu en attendant de pouvoir rentrer ?
+  language: fr
+  articles: {frbn: ["10.4.2"], world-aquatics: ["10.4.2"]}
+- question: Peut-on marquer directement sur un coup franc tiré derrière les 6 mètres ?
+  language: fr
+  articles: {frbn: ["7.5.1.2"], world-aquatics: ["7.5.1.2"]}
+
+# --- Nederlands -------------------------------------------------------------
+- question: Hoe lang duurt een periode?
+  language: nl
+  articles: {frbn: ["4.1"], world-aquatics: ["4.1"]}
+- question: Hoe lang is de rust tussen de tweede en de derde periode?
+  language: nl
+  articles: {frbn: ["4.3.2", "FRBN 16"], world-aquatics: ["4.3.2"]}
+- question: Wat gebeurt er als een speler opzettelijk water in het gezicht van een tegenstander spat?
+  language: nl
+  articles: {frbn: ["10.1.3"], world-aquatics: ["10.1.3"]}
+- question: Vanaf waar wordt een strafworp genomen?
+  language: nl
+  articles: {frbn: ["16.2.1"], world-aquatics: ["16.2.1"]}
+- question: Wanneer mag de scheidsrechter een gele kaart aan de coach geven?
+  language: nl
+  articles: {frbn: ["18.2.1"], world-aquatics: ["18.2.1"]}
+- question: Hoe groot moet het speelveld in België zijn?
+  language: nl
+  articles: {frbn: ["FRBN 21"], world-aquatics: ["20.2.2"]}
+- question: Wat moet de watertemperatuur zijn?
+  language: nl
+  articles: {world-aquatics: ["20.2.5"]}
+- question: Wanneer wordt een hoekworp toegekend?
+  language: nl
+  articles: {frbn: ["14.1"], world-aquatics: ["14.1"]}
+- question: In welke gevallen geeft de scheidsrechter een neutrale worp?
+  language: nl
+  articles: {frbn: ["15.1"], world-aquatics: ["15.1"]}
+- question: Wat zegt artikel 21.4.7?
+  language: nl
+  articles: {frbn: ["21.4.7"], world-aquatics: ["21.4.7"]}
+
+# --- English ----------------------------------------------------------------
+- question: How many players must a team start the match with?
+  language: en
+  articles: {frbn: ["2.3.1"], world-aquatics: ["2.3.1"]}
+- question: Is a player allowed to push off from the goal posts?
+  language: en
+  articles: {frbn: ["8.2.3"], world-aquatics: ["8.2.3"]}
+- question: What counts as misconduct for a player?
+  language: en
+  articles: {frbn: ["10.2.2"], world-aquatics: ["10.2.2"]}
+- question: When does the referee award a goal throw?
+  language: en
+  articles: {frbn: ["13.1"], world-aquatics: ["13.1"]}
+- question: How do flying substitutions work, and are they used in Belgium?
+  language: en
+  articles: {frbn: ["2.5.3", "FRBN 1"], world-aquatics: ["2.5.3"]}
+- question: The goalkeeper moved off the line before the whistle on a penalty, what now?
+  language: en
+  articles: {frbn: ["16.6"], world-aquatics: ["16.6"]}
+- question: When is a head coach shown a red card?
+  language: en
+  articles: {frbn: ["18.3.3"], world-aquatics: ["18.3.3"]}
+- question: What does rule 3.6.7 say about conflicting decisions of the referees?
+  language: en
+  articles: {frbn: ["3.6.7"], world-aquatics: ["3.6.7"]}
+- question: Can a field player punch the ball with a clenched fist?
+  language: en
+  articles: {frbn: ["8.2.11.1"], world-aquatics: ["8.2.11.1"]}
+- question: What circumference must the ball have in women's matches?
+  language: en
+  articles: {frbn: ["21.2.5"], world-aquatics: ["21.2.5"]}
+
+# --- Out of scope: nothing should be found by meaning -----------------------
+- question: Quel est le prix d'une licence de joueur pour la saison ?
+  language: fr
+  articles: {}
+- question: Qui a gagné la Coupe de Belgique en 2020 ?
+  language: fr
+  articles: {}
+- question: Hoe laat gaat het zwembad op zondag open?
+  language: nl
+  articles: {}
+- question: What should a swimmer eat before a match?
+  language: en
+  articles: {}
