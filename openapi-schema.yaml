@@ -519,6 +519,11 @@ paths:
       description: The questions asked, newest first, with what answering each one
         cost.
       parameters:
+      - in: query
+        name: days
+        schema:
+          type: integer
+        description: the last 1 to 366
       - name: page
         required: false
         in: query
@@ -531,6 +536,11 @@ paths:
         description: Nombre de résultats à retourner par page.
         schema:
           type: integer
+      - in: query
+        name: user
+        schema:
+          type: integer
+        description: one account only
       tags:
       - admin
       security:
@@ -2398,10 +2408,11 @@ components:
           type: string
           format: date-time
           readOnly: true
+        user:
+          type: integer
         email:
           type: string
           format: email
-          nullable: true
         text:
           type: string
         calls:
@@ -2430,6 +2441,7 @@ components:
       - input_tokens
       - output_tokens
       - text
+      - user
     RefreshRequest:
       type: object
       properties:
@@ -2695,10 +2707,11 @@ components:
           format: decimal
           pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
           nullable: true
+        user:
+          type: integer
         email:
           type: string
           format: email
-          nullable: true
       required:
       - cache_read_tokens
       - cache_write_tokens
@@ -2707,6 +2720,7 @@ components:
       - input_tokens
       - output_tokens
       - questions
+      - user
     UsageDay:
       type: object
       properties:

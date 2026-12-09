@@ -84,3 +84,33 @@ def test_the_questions_with_their_cost_newest_first() -> None:
     assert (row["email"], row["text"]) == ("u@x.be", "who splashes")
     assert (row["input_tokens"], row["output_tokens"], row["calls"]) == (100, 20, 1)
     assert Decimal(row["cost"]) == Decimal("0.0008")
+
+
+@pytest.mark.usefixtures("version")
+def test_from_an_account_to_its_questions_and_back() -> None:
+    alice, bob = make_user("alice@x.be"), make_user("bob@x.be")
+    ask(client_for(alice), "alice splashes")
+    ask(client_for(bob), "bob splashes")
+    admin = client_for(make_admin())
+    stats = admin.get(f"{API}admin/usage/").json()
+    ids = {u["email"]: u["user"] for u in stats["by_user"]}
+    body = admin.get(f"{API}admin/usage/questions/?user={ids['alice@x.be']}").json()
+    [row] = body["results"]
+    assert (row["text"], row["user"]) == ("alice splashes", ids["alice@x.be"])
+
+
+@pytest.mark.usefixtures("version")
+def test_the_questions_of_the_period_only() -> None:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    ask(client_for(make_user("u@x.be")), "old splashes")
+    Message.objects.filter(text="old splashes").update(
+        created_at=timezone.now() - timedelta(days=40)
+    )
+    ask(client_for(make_user("v@x.be")), "new splashes")
+    admin = client_for(make_admin())
+    body = admin.get(f"{API}admin/usage/questions/?days=30").json()
+    assert [r["text"] for r in body["results"]] == ["new splashes"]
+    assert admin.get(f"{API}admin/usage/questions/?user=x").status_code == 400
