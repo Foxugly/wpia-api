@@ -27,6 +27,14 @@ HEADING = re.compile(
 SECTION = re.compile(
     r"^(?:#{1,6} {1,3}\S|(?:PART|SECTION|CHAPTER|CHAPITRE|PARTIE|DEEL|HOOFDSTUK)\b)"
 )
+#: Headings that hold no article.
+CONTENTS = {
+    "contents",
+    "inhoudsopgave",
+    "inhoudstafel",
+    "table des matières",
+    "table of contents",
+}
 #: A table-of-contents line (« 2.1 Teams ......... 14 »).
 TOC = re.compile(r"\.{4,}[ .]{0,40}\d{1,4}$")
 #: An appendix heading (upper case: « see Appendix 4 » is text), possibly numbered.
@@ -315,7 +323,9 @@ def parse_lines(lines: list[str]) -> ParsedRules:
         elif TOC.search(stripped):
             out.dropped.append(line)
         elif SECTION.match(stripped) and len(stripped) <= 200 and i not in matches:
-            section = stripped.lstrip("#").strip("* ")
+            heading = stripped.lstrip("#").strip("* ")
+            if heading.lower() not in CONTENTS:
+                section = heading
             if current is None:
                 out.preamble.append(line)
         else:
