@@ -179,3 +179,70 @@ def test_long_text_is_cut_between_lines_and_loses_nothing() -> None:
     assert len(pieces) > 5 and all(len(p) <= 1100 for p in pieces)
     assert "\n".join(pieces).split("\n") == lines
     assert split_text("short") == ["short"]
+
+
+APPENDICES = [
+    "# 1 THE FIELD", "1.1 Wide.", "# 2 APPENDICES",
+    "## 2.1. APPENDIX 1 – DIAGRAM", "A drawing.",
+    "## 2.9 APPENDIX 9: SMALL GAME", "### 2 TEAMS", "2.1 Four players.",
+    "### 3 FOULS", "3.1 See APPENDIX 1 for fouls.",
+]  # fmt: skip
+
+
+def test_an_appendix_has_its_own_numbering() -> None:
+    parsed = parse_lines(APPENDICES)
+    assert numbers(parsed) == [
+        "1", "1.1", "2", "Appendix 1", "Appendix 9", "Appendix 9, 2",
+        "Appendix 9, 2.1", "Appendix 9, 3", "Appendix 9, 3.1",
+    ]  # fmt: skip
+    by = {a.number: a for a in parsed.articles}
+    assert (by["Appendix 1"].title, by["Appendix 1"].text) == ("DIAGRAM", "A drawing.")
+    assert by["Appendix 9, 2.1"].parent == "Appendix 9, 2"
+    assert by["Appendix 9, 2"].parent == "Appendix 9"
+    assert by["Appendix 9, 2.1"].section == "APPENDIX 9: SMALL GAME"
+    assert "missing before Appendix 9, 2" in parsed.warnings[0]
+
+
+def test_an_appendix_listed_in_the_contents_starts_in_the_body() -> None:
+    parsed = parse_lines(
+        ["APPENDIX 1 DIAGRAM", "1 THE FIELD", "1.1 Wide.", "APPENDIX 1 DIAGRAM", "A."]
+    )
+    assert numbers(parsed) == ["1", "1.1", "Appendix 1"]
+
+
+def test_national_provisions_are_articles_of_their_chapter() -> None:
+    parsed = parse_lines(
+        ["# 1 THE FIELD", "1.1 Wide.", "**FRBN 1.-** Narrow here.", "Really.",
+         "# 2 TEAMS", "2.1 Six.", "FRBN 2.– Five here.", "2.2 Caps."]
+    )  # fmt: skip
+    assert numbers(parsed) == ["1", "1.1", "FRBN 1", "2", "2.1", "FRBN 2", "2.2"]
+    by = {a.number: a for a in parsed.articles}
+    assert by["FRBN 1"].text == "Narrow here.\nReally."
+    assert (by["FRBN 1"].parent, by["FRBN 2"].parent) == ("1", "2")
+    assert (by["1.1"].text, by["2.2"].parent) == ("Wide.", "2")
+
+
+def test_struck_text_is_not_a_rule() -> None:
+    parsed = parse_lines(
+        ["# 1 THE FIELD", "1.1 Wide ~~and long~~.", "~~**1.2.** Deep.~~",
+         "~~1.2.1 Very.~~", "1.2.2 Blue.", "**1.3.** ~~Warm.~~", "### ~~1.4 Cold~~",
+         "1.5 End."]
+    )  # fmt: skip
+    assert [(a.number, a.parent) for a in parsed.articles] == [
+        ("1", None), ("1.1", "1"), ("1.2.2", "1"), ("1.5", "1"),
+    ]  # fmt: skip
+    assert parsed.articles[1].text == "Wide ."
+    assert parsed.articles[2].text == "Blue."
+    assert not parsed.warnings
+    assert any("Deep." in x for x in parsed.dropped)
+    assert any("and long" in x for x in parsed.dropped)
+
+
+def test_an_unclosed_strike_is_reported() -> None:
+    parsed = parse_lines(["1.1 Wide ~~and long."])
+    assert "~~" in parsed.warnings[0] and "and long" in parsed.articles[0].text
+
+
+def test_bold_that_spans_the_number_leaves_no_mark() -> None:
+    parsed = parse_lines(["1.1 A.", "**1.2 Red cards:**"])
+    assert parsed.articles[1].text == "Red cards:"

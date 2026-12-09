@@ -190,3 +190,10 @@ def test_no_voyage_key_is_a_clear_error(settings) -> None:
     with pytest.raises(ServiceError) as exc:
         embeddings.embed(["x"], "query")
     assert exc.value.code == "ai_not_configured"
+
+
+def test_a_chunk_carries_the_words_its_article_depends_on(source, fake) -> None:
+    data = b"# 1 GOALS\n\n1.1 The posts must be:\n\n1.1.1 white; and\n"
+    version = run(source, data=data).version
+    chunk = version.articles.get(number="1.1.1").chunks.get()
+    assert chunk.text == "1 GOALS\n1.1 The posts must be:\n1.1.1\nwhite; and"

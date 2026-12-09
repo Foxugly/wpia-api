@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import io
 import re
+import sys
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from pypdf import PdfReader
 
@@ -27,6 +29,18 @@ SECTION = re.compile(
 )
 #: A table-of-contents line (« 2.1 Teams ......... 14 »).
 TOC = re.compile(r"\.{4,}[ .]{0,40}\d{1,4}$")
+#: An appendix heading (upper case: « see Appendix 4 » is text), possibly numbered.
+APPENDIX = re.compile(
+    r"^(?:#{1,6} {1,3})?(?:\*\*)?(?:\d{1,3}(?:\.\d{1,3}){0,3}\.? {1,3})?"
+    r"(?P<word>APPENDIX|ANNEXE?|BIJLAGE) (?P<number>\d{1,2}|[A-Z])\b"
+    r"(?: {0,3}[-–—:.]? {0,3}(?P<title>[^\sa-z].{0,200}))?$"
+)
+#: A national provision inside the rules (« **FRBN 12.-** In Belgium… »).
+NOTE = re.compile(
+    r"^(?:\*\*)?(?P<prefix>[A-Z]{2,6}) (?P<number>\d{1,3})\.? ?[-–—](?:\*\*)?"
+    r" {0,3}(?P<rest>\S.*)$"
+)
+STRUCK = re.compile(r"~~(?=\S)[^~]{1,5000}~~")
 #: A jump in the numbering larger than this is not believed.
 MAX_GAP = 5
 
@@ -130,14 +144,18 @@ def _is_title(match: re.Match[str]) -> bool:
     return bool(rest) and len(rest) <= 150 and (bool(match["hash"]) or rest.isupper())
 
 
-def _article(match: re.Match[str]) -> ParsedArticle:
+def _article(match: re.Match[str], appendix: str = "") -> ParsedArticle:
     number = match["number"]
     prefix = (match["prefix"] or "").strip()
     rest = (match["rest"] or "").strip()
     title = _is_title(match)
+    if rest.count("**") % 2:
+        # « **18.3 Red cards:** »: the opening mark went with the number.
+        rest = rest.removesuffix("**")
+    # « WP 21.3 » is the article's name; « Article 21.3 » is just 21.3.
+    name = f"{prefix} {number}" if prefix.isupper() else number
     return ParsedArticle(
-        # « WP 21.3 » is the article's name; « Article 21.3 » is just 21.3.
-        number=f"{prefix} {number}" if prefix.isupper() else number,
+        number=f"{appendix}, {name}" if appendix else name,
         key=tuple(int(n) for n in number.split(".")),
         title=rest.strip("* ") if title else "",
         lines=[] if title or not rest else [rest],
@@ -192,44 +210,124 @@ def _best_sequence(found: list[tuple[int, re.Match[str]]]) -> dict[int, int]:
     return chosen
 
 
-def parse_lines(lines: list[str]) -> ParsedRules:
-    out = ParsedRules()
-    found = [
-        (i, match)
-        for i, line in enumerate(lines)
-        if not TOC.search(line.strip()) and (match := _candidate(line.strip()))
-    ]
-    matches, chosen = dict(found), _best_sequence(found)
-    current: ParsedArticle | None = None
-    names: dict[tuple[int, ...], str] = {}
-    section = ""
+def _appendices(lines: list[str]) -> dict[int, re.Match[str]]:
+    """Where each appendix starts: its last heading (a first one is the contents)."""
+    last: dict[str, tuple[int, re.Match[str]]] = {}
     for i, line in enumerate(lines):
         stripped = line.strip()
-        if TOC.search(stripped):
-            out.dropped.append(line)
-            continue
-        if i in chosen:
-            current = _article(matches[i])
-            if chosen[i]:
-                out.warnings.append(
-                    f"Numbering gap: {chosen[i]} missing before {current.number}"
+        if not TOC.search(stripped) and (match := APPENDIX.match(stripped)):
+            last[match["number"]] = (i, match)
+    return dict(last.values())
+
+
+def _number(
+    found: list[tuple[int, re.Match[str]]], starts: list[int]
+) -> dict[int, int]:
+    """`_best_sequence` of each part: the numbering restarts in an appendix."""
+    chosen: dict[int, int] = {}
+    edges = [-1, *starts, sys.maxsize]
+    for start, end in pairwise(edges):
+        chosen |= _best_sequence([f for f in found if start < f[0] < end])
+    return chosen
+
+
+def parse_lines(lines: list[str]) -> ParsedRules:
+    out = ParsedRules()
+    # Struck text (« ~~not applied here~~ ») counts for the numbering only.
+    plain = [line.replace("~~", "") for line in lines]
+    kept = [STRUCK.sub("", line) for line in lines]
+    appendices = _appendices(kept)
+    found = [
+        (i, match)
+        for i, line in enumerate(plain)
+        if i not in appendices
+        and not TOC.search(line.strip())
+        and (match := _candidate(line.strip()))
+    ]
+    matches, chosen = dict(found), _number(found, sorted(appendices))
+    current: ParsedArticle | None = None
+    appendix: ParsedArticle | None = None
+    names: dict[tuple[int, ...], str] = {}
+    notes: dict[str, int] = {}
+    section = ""
+
+    def add(article: ParsedArticle, skipped: int = 0) -> ParsedArticle:
+        if skipped:
+            out.warnings.append(
+                f"Numbering gap: {skipped} missing before {article.number}"
+            )
+        article.section = section
+        out.articles.append(article)
+        return article
+
+    for i, line in enumerate(kept):
+        stripped = line.strip()
+        if line != lines[i]:
+            out.dropped.append(lines[i])
+        if "~~" in line:
+            out.warnings.append(f"Unclosed ~~: « {stripped[:80]} »")
+        if match := appendices.get(i):
+            section = stripped.lstrip("#").strip("* ")
+            section = section[section.index(match["word"]) :]
+            appendix = current = add(
+                ParsedArticle(
+                    number=f"{match['word'].capitalize()} {match['number']}",
+                    key=(),
+                    title=(match["title"] or "").strip("* "),
                 )
-            for size in range(len(current.key) - 1, 0, -1):
-                if parent := names.get(current.key[:size]):
+            )
+            names = {}
+        elif i in chosen:
+            match = matches[i]
+            key = tuple(int(n) for n in match["number"].split("."))
+            if line != lines[i]:
+                # The number may be struck, or only words after it.
+                match = _candidate(stripped)
+                if match is None or not (match["rest"] or "").strip("* "):
+                    current = None  # its text is struck too: see below
+                    continue
+            name = appendix.number if appendix else ""
+            current = add(_article(match, name), chosen[i])
+            for size in range(len(key) - 1, 0, -1):
+                if parent := names.get(key[:size]):
                     current.parent = parent
                     break
-            current.section = section
-            names[current.key] = current.number
-            out.articles.append(current)
-            continue
-        if i in matches:
-            out.warnings.append(f"Not taken as an article: « {stripped[:80]} »")
-        elif SECTION.match(stripped) and len(stripped) <= 200:
+            else:
+                current.parent = appendix.number if appendix else None
+            names[key] = current.number
+        elif (note := NOTE.match(stripped)) and 1 <= int(note["number"]) - notes.get(
+            note["prefix"], 0
+        ) <= MAX_GAP:
+            n = int(note["number"])
+            chapter = max((k for k in names if len(k) == 1), default=None)
+            current = add(
+                ParsedArticle(
+                    number=f"{note['prefix']} {n}",
+                    key=(),
+                    parent=names[chapter]
+                    if chapter
+                    else (appendix.number if appendix else None),
+                    lines=[note["rest"]],
+                ),
+                n - notes.get(note["prefix"], 0) - 1,
+            )
+            notes[note["prefix"]] = n
+        elif TOC.search(stripped):
+            out.dropped.append(line)
+        elif SECTION.match(stripped) and len(stripped) <= 200 and i not in matches:
             section = stripped.lstrip("#").strip("* ")
             if current is None:
                 out.preamble.append(line)
-            continue
-        (current.lines if current else out.preamble).append(line)
+        else:
+            if i in matches and stripped:
+                out.warnings.append(f"Not taken as an article: « {stripped[:80]} »")
+            if current:
+                current.lines.append(line)
+            elif not out.articles:
+                out.preamble.append(line)
+            elif stripped.strip("#* "):
+                out.dropped.append(line)
+                out.warnings.append(f"Text after a struck article: « {stripped[:80]} »")
     for article in out.articles:
         if not article.text and not article.title:
             out.warnings.append(f"Article {article.number} is empty")
