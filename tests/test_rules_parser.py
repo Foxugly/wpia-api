@@ -255,3 +255,29 @@ def test_the_table_of_contents_is_not_a_section(heading) -> None:
     text = f"## {heading}\n\n# 1 THE FIELD\n\n1.1 It is wet.\n"
     parsed = parse_rules(text.encode(), "rules.md")
     assert [a.section for a in parsed.articles] == ["", ""]
+
+
+FOLDED = """\
+## 2 TEAMS
+2.2 Start list
+2.2.2 Each start list must include:
+2.2.2.1 twelve field players;
+2.2.2.2 one goalkeeper,
+with a cap.
+2.2.2.2.1 A red cap.
+2.2.3 Other rule.
+"""
+
+
+def test_below_the_third_level_points_stay_in_their_rule() -> None:
+    parsed = parse_rules(FOLDED.encode(), "rules.md")
+    assert numbers(parsed) == ["2", "2.2", "2.2.2", "2.2.3"]
+    by = {a.number: a for a in parsed.articles}
+    assert by["2.2.2"].text == (
+        "Each start list must include:\n"
+        "2.2.2.1 twelve field players;\n"
+        "2.2.2.2 one goalkeeper,\n"
+        "with a cap.\n"
+        "2.2.2.2.1 A red cap."
+    )
+    assert by["2.2.3"].text == "Other rule."
