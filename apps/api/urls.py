@@ -43,6 +43,14 @@ urlpatterns = [
         admin_rules.InterpretationCarryView.as_view(),
     ),
     path(
+        "admin/interpretations/<int:pk>/carry/draft/",
+        admin_rules.InterpretationCarryDraftView.as_view(),
+    ),
+    path(
+        "admin/interpretations/<int:pk>/history/",
+        admin_rules.InterpretationHistoryView.as_view(),
+    ),
+    path(
         "admin/interpretations/<int:pk>/archive/",
         admin_rules.InterpretationArchiveView.as_view(),
     ),

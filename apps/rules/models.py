@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -170,6 +173,57 @@ class Interpretation(models.Model):
     def first_article(self) -> RuleArticle | None:
         """The one it is shown under when one is needed (a citation's link)."""
         return next(iter(self.ordered_articles()), None)
+
+
+class InterpretationRevision(models.Model):
+    """One change of an interpretation, as it was after it: append-only
+    (`apps.rules.history`), deleted with its interpretation."""
+
+    CREATE = "create"
+    EDIT = "edit"
+    VALIDATE = "validate"
+    CARRY = "carry"
+    ARCHIVE = "archive"
+    ACTIONS = [
+        (CREATE, "create"),
+        (EDIT, "edit"),
+        (VALIDATE, "validate"),
+        (CARRY, "carry"),
+        (ARCHIVE, "archive"),
+    ]
+
+    interpretation = models.ForeignKey(
+        Interpretation, on_delete=models.CASCADE, related_name="revisions"
+    )
+    at = models.DateTimeField(auto_now_add=True)
+    #: Who did it; none for the first revision of an existing one, or an account
+    #: deleted since.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    action = models.CharField(max_length=10, choices=ACTIONS)
+    title = models.CharField(max_length=200)
+    text = models.TextField()
+    origin = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=10)
+    version_label = models.CharField(max_length=300)
+    #: Its articles then: [{"id", "number"}], in the rulebook's order.
+    articles = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.interpretation_id} {self.action}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not self._state.adding:
+            raise ValueError("An interpretation revision is never changed.")
+        super().save(*args, **kwargs)
 
 
 class EmbeddingJob(models.Model):
