@@ -2,16 +2,11 @@
 # WPIA SSM parameters (/wpia/prod/* and /wpia-frontend/prod/*), to
 # paste into AWS CloudShell (eu-west-1). Copied from Fleet_server (deploy/ssm-cloudshell.sh).
 #
-# CALLING CONVENTION:
-#   bash ssm-cloudshell.sh <db-password-file>   # the file copied from the box
-#   bash ssm-cloudshell.sh [-]                  # DB password asked with no echo
-# then answers the prompts (no echo for the secrets; Enter = keep / skip).
+# CALLING CONVENTION: `bash deploy/ssm-cloudshell.sh` (no argument; cloudshell-setup.sh
+# runs it), then answer the prompts (no echo for the secrets; Enter = keep / skip).
 #
-# - DB_PASSWORD: the one of the database created on the box
-#   (`sudo cat /root/wpia-db-password`). A file or a no-echo prompt keeps it
-#   out of the shell history. Delete the file afterwards (box and CloudShell).
-#   At the prompt, Enter keeps /wpia/prod/DB_PASSWORD when it exists (a re-run
-#   to add the DSNs needs no password); on a first run it is required.
+# - DB_PASSWORD is generated HERE, like SECRET_KEY, and never replaced: box-setup.sh
+#   reads it from SSM on the box to create the PostgreSQL role. Nobody types or sees it.
 # - SECRET_KEY and WPIA_MFA_ENCRYPTION_KEY are generated HERE (inside AWS) and
 #   are NEVER replaced when they exist: a new MFA key makes every enrolled TOTP
 #   secret unreadable (`manage.py reset_mfa` for everyone).
@@ -41,19 +36,6 @@ SENDER=hello@foxugly.com
 exists() {
   aws ssm get-parameter --region "$REGION" --name "$1" >/dev/null 2>&1
 }
-
-PASSWORD_SOURCE="${1:--}"
-if [ "$PASSWORD_SOURCE" = "-" ]; then
-  read -r -s -p "DB_PASSWORD (sudo cat /root/wpia-db-password; Enter = keep current): " DB_PASSWORD; echo
-else
-  DB_PASSWORD=$(tr -d '\r\n' < "$PASSWORD_SOURCE")
-fi
-if [ -z "$DB_PASSWORD" ]; then
-  exists "$P/DB_PASSWORD" \
-    || { echo "$P/DB_PASSWORD does not exist yet: the password is required." >&2; exit 1; }
-elif [ "${#DB_PASSWORD}" -lt 20 ]; then
-  echo "Password too short: wrong copy-paste?" >&2; exit 1
-fi
 
 read -r -p "GRAPH_TENANT_ID (Enter = keep / skip): " GRAPH_TENANT
 read -r -p "GRAPH_CLIENT_ID of the Entra app WPIA (Enter = keep / skip): " GRAPH_CLIENT
@@ -121,7 +103,7 @@ generate_once() {
 echo "Writing $P:"
 generate_once SECRET_KEY
 generate_once WPIA_MFA_ENCRYPTION_KEY
-put_secret DB_PASSWORD "$DB_PASSWORD"; unset DB_PASSWORD
+generate_once DB_PASSWORD
 put_secret GRAPH_CLIENT_SECRET "$GRAPH_SECRET"; unset GRAPH_SECRET
 put_secret TURNSTILE_SECRET_KEY "$TURNSTILE_SECRET"; unset TURNSTILE_SECRET
 put_secret ANTHROPIC_API_KEY "$ANTHROPIC_SECRET"; unset ANTHROPIC_SECRET

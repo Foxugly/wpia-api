@@ -342,7 +342,7 @@ def test_cloudshell_scripts_target_wpia():
         "/wpia-frontend/prod",
         "generate_once SECRET_KEY",
         "generate_once WPIA_MFA_ENCRYPTION_KEY",
-        "put_secret DB_PASSWORD",
+        "generate_once DB_PASSWORD",
         "put_secret GRAPH_CLIENT_SECRET",
         "put_secret TURNSTILE_SECRET_KEY",
         "put_secret ANTHROPIC_API_KEY",
@@ -395,7 +395,84 @@ def test_there_are_shell_scripts_to_check():
         "ssm-deploy.sh",
         "iam-cloudshell.sh",
         "ssm-cloudshell.sh",
+        "cloudshell-setup.sh",
+        "run-on-box.sh",
+        "box-setup.sh",
+        "github-setup.sh",
     } <= names
+
+
+def test_the_box_bootstrap_never_handles_the_db_password_in_clear():
+    """Read from SSM on the box, sent to PostgreSQL as a SCRAM verifier through the
+    environment: never typed, printed, written to a file or put on a command line."""
+    code = "\n".join(_directives(_read(DEPLOY / "box-setup.sh")))
+    assert "ssm_value /wpia/prod/DB_PASSWORD" in code
+    assert "\\getenv verifier VERIFIER" in code
+    assert "ALTER ROLE wpia LOGIN PASSWORD :'verifier';" in code
+    assert "--preserve-env=VERIFIER" in code
+    assert "PASSWORD '" not in code
+    assert not re.search(r"echo[^\n]*\$(PW|SECRET|VERIFIER)", code)
+    # The instance role, never root's static keys (OPERATIONS.md section 3.19).
+    assert "AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_CONFIG_FILE=/dev/null" in code
+    # apt must not restart PostgreSQL or Redis (section 3.29).
+    assert "NEEDRESTART_SUSPEND=1" in code
+
+
+def test_the_box_setup_keeps_the_layout_of_the_deploy():
+    code = "\n".join(_directives(_read(DEPLOY / "box-setup.sh")))
+    dirs = "/srv/wpia/wpia-api /srv/wpia/media"
+    assert f"install -d -o wpia -g wpia -m 750 {dirs}" in code
+    assert "--shell /usr/sbin/nologin wpia" in code
+    assert "www-data" not in code
+    assert "CREATE EXTENSION IF NOT EXISTS vector;" in code
+    assert "createsuperuser --noinput --email" in code
+
+
+def test_the_scram_verifier_is_what_postgresql_expects():
+    """RFC 5803 form, checked against PostgreSQL's algorithm."""
+    import base64
+    import hashlib
+    import hmac
+    import os
+
+    text = _read(DEPLOY / "box-setup.sh")
+    start = text.index("python3 - <<'PY'\n") + len("python3 - <<'PY'\n")
+    code = text[start : text.index("\nPY\n", start)]
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PW": "secret"},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    m = re.fullmatch(r"SCRAM-SHA-256\$4096:([^$]+)\$([^:]+):(.+)", out)
+    assert m
+    salted = hashlib.pbkdf2_hmac("sha256", b"secret", base64.b64decode(m[1]), 4096)
+    client = hmac.new(salted, b"Client Key", "sha256").digest()
+    assert base64.b64decode(m[2]) == hashlib.sha256(client).digest()
+    server = hmac.new(salted, b"Server Key", "sha256").digest()
+    assert base64.b64decode(m[3]) == server
+
+
+def test_the_cloudshell_setup_runs_every_step_in_order():
+    text = _read(DEPLOY / "cloudshell-setup.sh")
+    assert "STEPS=(preflight dns iam ssm box verify)" in text
+    assert "54.229.220.110" in text and "i-0fe664678563bae5f" in text
+    # A record that exists with another value is never overwritten.
+    assert '\\"Action\\":\\"CREATE\\"' in text and "UPSERT" not in text
+
+
+def test_github_setup_mirrors_the_fleet_settings():
+    text = _read(DEPLOY / "github-setup.sh")
+    assert "setup wpia-api wpia-deploy test pip-audit" in text
+    assert "setup wpia-frontend wpia-frontend-deploy test drift" in text
+    assert '"enforce_admins": False' in text
+    assert '"protected_branches": true' in text
+    # The PAT is typed by the owner, never written by the script.
+    assert "gh secret set DEPENDABOT_AUTOMERGE_TOKEN --app dependabot" in text
+    for line in text.splitlines():
+        if "DEPENDABOT_AUTOMERGE_TOKEN" in line:
+            assert "--body" not in line, line
 
 
 # --- gunicorn arguments of the unit (final review, item 1) ---------------------

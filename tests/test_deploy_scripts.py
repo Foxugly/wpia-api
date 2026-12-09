@@ -411,7 +411,6 @@ def test_env_fetch_keeps_the_old_env_on_failure(env_fetch, params):
 # ssm-cloudshell.sh: a re-run only adds what is missing (final review, item 7)
 # --------------------------------------------------------------------------
 
-DB_PW = "p" * 44
 # A fake SSM: one file per parameter under <store>/, name with "/" -> "%".
 _FAKE_AWS = r"""
 store="__STORE__"; log="__LOG__"
@@ -483,7 +482,7 @@ def cloudshell(tmp_path):
     return run, value, puts, log, tmp_path
 
 
-# Prompt order after the DB password (file argument) or with it first ("-"):
+# Prompt order:
 # GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, TURNSTILE_SECRET_KEY,
 # TURNSTILE_SITE_KEY, backend SENTRY_DSN, frontend SENTRY_DSN.
 FIRST_ANSWERS = (
@@ -502,11 +501,11 @@ FIRST_ANSWERS = (
 @needs_bash
 def test_cloudshell_first_run_writes_everything(cloudshell):
     run, value, puts, _, tmp = cloudshell
-    pw = _write(tmp / "pw", DB_PW + "\n")
-    res = run(_path(pw, "-m"), answers=FIRST_ANSWERS)
+    res = run(answers=FIRST_ANSWERS)
     assert res.returncode == 0, res.stderr
     p, f = "/wpia/prod", "/wpia-frontend/prod"
-    assert value(f"{p}/DB_PASSWORD") == DB_PW
+    db_pw = value(f"{p}/DB_PASSWORD")
+    assert len(db_pw) >= 40  # generated in AWS: nobody types it
     assert value(f"{p}/SECRET_KEY")
     assert value(f"{p}/WPIA_MFA_ENCRYPTION_KEY")
     assert value(f"{p}/SECRET_KEY") != value(f"{p}/WPIA_MFA_ENCRYPTION_KEY")
@@ -540,7 +539,7 @@ def test_cloudshell_first_run_writes_everything(cloudshell):
     assert value(f"{f}/SENTRY_DSN") is None
     out = res.stdout + res.stderr
     for secret in (
-        DB_PW,
+        db_pw,
         "graph-secret",
         "ts-secret",
         "claude-secret",
@@ -552,18 +551,17 @@ def test_cloudshell_first_run_writes_everything(cloudshell):
 @needs_bash
 def test_cloudshell_rerun_with_empty_answers_only_adds_what_is_missing(cloudshell):
     run, value, puts, log, tmp = cloudshell
-    pw = _write(tmp / "pw", DB_PW + "\n")
-    assert run(_path(pw, "-m"), answers=FIRST_ANSWERS).returncode == 0
+    assert run(answers=FIRST_ANSWERS).returncode == 0
+    db_pw = value("/wpia/prod/DB_PASSWORD")
     key = value("/wpia/prod/SECRET_KEY")
     mfa = value("/wpia/prod/WPIA_MFA_ENCRYPTION_KEY")
     log.write_text("", encoding="utf-8")
-    # No argument: the DB password is prompted; Enter keeps it, as for the secrets.
     dsn = "https://k@o1.ingest.de.sentry.io/2"
-    res = run(answers=("", "", "", "", "", "", "", "", dsn, ""))
+    res = run(answers=("", "", "", "", "", "", "", dsn, ""))
     assert res.returncode == 0, res.stderr
     assert [p.strip() for p in puts()] == ["/wpia/prod/SENTRY_DSN"]
     assert value("/wpia/prod/SENTRY_DSN") == dsn
-    assert value("/wpia/prod/DB_PASSWORD") == DB_PW
+    assert value("/wpia/prod/DB_PASSWORD") == db_pw  # never replaced
     assert value("/wpia/prod/GRAPH_CLIENT_SECRET") == "graph-secret"
     assert value("/wpia/prod/TURNSTILE_SECRET_KEY") == "ts-secret"
     assert value("/wpia/prod/ANTHROPIC_API_KEY") == "claude-secret"
@@ -571,21 +569,3 @@ def test_cloudshell_rerun_with_empty_answers_only_adds_what_is_missing(cloudshel
     assert value("/wpia/prod/SECRET_KEY") == key
     assert value("/wpia/prod/WPIA_MFA_ENCRYPTION_KEY") == mfa
     assert "DB_PASSWORD already exists: kept" in res.stdout
-
-
-@needs_bash
-def test_cloudshell_refuses_an_empty_db_password_on_a_first_run(cloudshell):
-    run, value, puts, _, _ = cloudshell
-    res = run("-")
-    assert res.returncode != 0
-    assert puts() == []
-    assert value("/wpia/prod/DB_PASSWORD") is None
-
-
-@needs_bash
-def test_cloudshell_still_rejects_a_short_password(cloudshell):
-    run, _, puts, _, _ = cloudshell
-    res = run("-", answers=("short", "", "", "", "", "", "", "", ""))
-    assert res.returncode != 0
-    assert "too short" in res.stderr
-    assert puts() == []

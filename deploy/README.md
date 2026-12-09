@@ -7,7 +7,7 @@ in `www-data`). The code lives in **`/srv/wpia/wpia-api`**
 or replace it. Ported from `Flashcards_server/deploy/`.
 
 **Not deployed yet.** Merging the pull request that brings this folder to `main` starts the
-first deploy: do steps 0 to 6 below before.
+first deploy: follow **`MISE-EN-LIGNE.md`** (the whole procedure, in order) before.
 
 | What | Where on the box | Source in this repo |
 |---|---|---|
@@ -59,102 +59,26 @@ Root never runs anything from `/srv/wpia/wpia-api` and installs nothing from it
 
 ## One-time bootstrap
 
-Every step touches production: do it with Renaud's go, in this order.
+**`MISE-EN-LIGNE.md`** is the procedure, in order: external keys, mail (`m365-setup.ps1`), AWS
+and the box in one CloudShell script (`cloudshell-setup.sh`: DNS, IAM, SSM, user, database,
+checks), GitHub (`github-setup.sh`), then the merges, the first account and the monitoring.
 
-### 0. Preflight (read-only, on the box)
+| Script | Run from | Does |
+|---|---|---|
+| `cloudshell-setup.sh [step]` | CloudShell (admin) | `preflight`, `dns`, `iam` (`iam-cloudshell.sh`), `ssm` (`ssm-cloudshell.sh`), `box`, `verify`; `admin <email>` after the deploy |
+| `run-on-box.sh <script> [args]` | CloudShell or PC | runs a local script as root on the box through SSM, prints its output |
+| `box-setup.sh` | the box, via `run-on-box.sh` | `preflight`, `bootstrap` (user `wpia`, `/srv/wpia`, pgvector, role + database, password read from SSM as a SCRAM verifier), `verify` (every value and key tried, nothing printed), `admin` |
+| `github-setup.sh` | PC (`gh`) | alerts, CodeQL, `main` protection, environment `production` and its secrets |
+| `m365-setup.ps1` | PC (PowerShell 7) | Entra app « WPIA », Exchange send right on the sender only, `GRAPH_*` in SSM |
 
-```bash
-ss -lntp | grep -c ':8016 '                        # 0
-sudo nginx -T 2>/dev/null | grep -c wpia-api # 0
-/usr/bin/python3.14 --version                     # 3.14.x
-redis-cli -n 14 dbsize                             # 0
-id wpia                                      # "no such user" before step 3
-free -m                                            # room for MemoryMax=768M
-```
-
-### 1. DNS (admin, CloudShell)
-
-```bash
-ZONE=$(aws route53 list-hosted-zones-by-name --dns-name foxugly.com --query 'HostedZones[?Name==`foxugly.com.`].Id' --output text)
-for h in wpia-api wpia; do
-  aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" --change-batch \
-    '{"Comment":"WPIA","Changes":[{"Action":"CREATE","ResourceRecordSet":{"Name":"'"$h"'.foxugly.com","Type":"A","TTL":300,"ResourceRecords":[{"Value":"54.229.220.110"}]}}]}'
-done
-```
-
-TLS: the wildcard `foxugly.com` lineage already covers both names.
-
-### 2. IAM (admin, CloudShell, never from the box)
-
-```bash
-bash deploy/iam-cloudshell.sh
-```
-
-Creates or updates `wpia-deploy` (repo id 1488274648) and `wpia-frontend-deploy`
-(repo id 1488274788), both `sub` forms, environment `production`, and extends
-`SsmReadFleetAppConfig` in `foxugly-fleet-app-config` (role `foxugly-fleet-ec2`) with
-`/wpia/prod`, `/wpia/prod/*`, `/wpia-frontend/prod`, `/wpia-frontend/prod/*`.
-The previous policy is saved to `~/foxugly-fleet-app-config.<timestamp>.json`. Copy the two
-printed ARNs for step 6.
-
-### 3. Unix user and PostgreSQL (root, on the box)
-
-```bash
-# System user, its own group `wpia` (NOT www-data, which reads every other site's
-# .env), no login shell and no home.
-adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin wpia
-install -d -o root -g root -m 755 /srv/wpia
-install -d -o wpia -g wpia -m 750 /srv/wpia/wpia-api   # the deploy does it too
-install -d -o wpia -g wpia -m 750 /srv/wpia/media        # the deploy does it too
-
-# pgvector: only a PostgreSQL superuser may create the extension; the migration then
-# finds it in place.
-apt-get install -y postgresql-16-pgvector
-
-openssl rand -base64 33 | tr -d '\n' > /root/wpia-db-password && chmod 600 /root/wpia-db-password
-sudo -u postgres psql <<SQL
-CREATE ROLE wpia LOGIN PASSWORD '$(cat /root/wpia-db-password)';
-CREATE DATABASE wpia OWNER wpia;
-\c wpia
-ALTER SCHEMA public OWNER TO wpia;
-CREATE EXTENSION IF NOT EXISTS vector;
-SQL
-```
-
-The weekly `fleet-db-backup.timer` (§3.23) picks the new database up by itself. Redis db 14
-needs nothing. The rulebooks are on the prod volume, covered by the weekly DLM snapshot.
-
-### 4. SSM `/wpia/prod/*` and `/wpia-frontend/prod/*` (admin, CloudShell)
-
-Needs the Anthropic and Voyage API keys, the Turnstile keys (Cloudflare), the Entra app « WPIA » (tenant id, client id,
-client secret) and, when they exist, the two Sentry DSNs. Copy `/root/wpia-db-password`
-into a CloudShell file, then:
-
-```bash
-bash deploy/ssm-cloudshell.sh ~/wpia-db-password && rm ~/wpia-db-password
-sudo rm /root/wpia-db-password    # on the box, once the deploy works
-```
-
-The script generates `SECRET_KEY` and `WPIA_MFA_ENCRYPTION_KEY` inside AWS (never
-replaced), writes `DB_PASSWORD`, asks (no echo) for `GRAPH_CLIENT_SECRET`,
-`TURNSTILE_SECRET_KEY`, `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY`, and for the Graph ids, the Turnstile site key and the DSNs (skipped
-when empty). It prints names and types only. A re-run (`bash deploy/ssm-cloudshell.sh`, no file)
-only writes what is missing or different: Enter keeps every existing value.
-
-**Graph (mail) is scripted, run it first, from the PC:** `pwsh -ExecutionPolicy Bypass -File
-.\deploy\m365-setup.ps1 -Expediteur hello@foxugly.com` creates the Entra app « WPIA » and
-its client secret (24 months; note the printed expiry in OPERATIONS.md), registers it in Exchange
-with `Application Mail.Send` limited to that mailbox, and writes `GRAPH_*`, `DEFAULT_FROM_EMAIL`
-and `EMAIL_BACKEND` to SSM. In `ssm-cloudshell.sh`, press Enter on those lines.
-
-**Turnstile: set both keys or neither.** Secret without site key → « mot de passe oublié »
-always fails the check; site key without secret → the widget shows but nothing is verified.
+SSM values (`ssm-cloudshell.sh` writes them; `SECRET_KEY`, `WPIA_MFA_ENCRYPTION_KEY` and
+`DB_PASSWORD` are generated inside AWS and never replaced):
 
 | `/wpia/prod/` | Type | Value |
 |---|---|---|
 | `STATE` | String | `PROD` |
 | `SECRET_KEY`, `WPIA_MFA_ENCRYPTION_KEY` | SecureString | generated, never replaced |
-| `DB_PASSWORD` | SecureString | step 3 |
+| `DB_PASSWORD` | SecureString | generated, never replaced |
 | `GRAPH_CLIENT_SECRET`, `TURNSTILE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY` | SecureString | prompts |
 | `ALLOWED_HOSTS` | String | `wpia-api.foxugly.com` |
 | `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL` | String | `https://wpia.foxugly.com` |
@@ -173,25 +97,7 @@ always fails the check; site key without secret → the widget shows but nothing
 **Do not set** `SENTRY_RELEASE` (the `RELEASE` file carries it) nor `DB_CONN_MAX_AGE` (0 is in
 the gunicorn unit only).
 
-### 5. Sentry (Renaud, org owner)
-
-Create `wpia-backend` and `wpia-frontend` in `foxugly-srl`, then re-run step 4
-(Enter at every prompt but the DSNs) if they were skipped.
-
-### 6. GitHub (`gh`)
-
-Environment `production` (protected branches only) on `Foxugly/wpia-api`, with secrets
-`AWS_DEPLOY_ROLE_ARN` (the `wpia-deploy` ARN of step 2) and
-`EC2_INSTANCE_ID=i-0fe664678563bae5f`. Required checks on `main` (`test`, `pip-audit`),
-Dependabot alerts and security updates, `DEPENDABOT_AUTOMERGE_TOKEN`.
-
-### 7. First deploy
-
-Merge to `main`. The pipeline creates the mirror, `/usr/local/sbin` scripts, units, vhost,
-media directory and `.venv`; there is no separate bootstrap. If it fails on a missing
-prerequisite, fix it and re-run the failed jobs. Deploy the API before the SPA (CORS, cookies).
-
-### 8. After going live
+### After going live
 
 ```bash
 curl -sS https://wpia-api.foxugly.com/health/   # 200, "version" = deployed SHA
