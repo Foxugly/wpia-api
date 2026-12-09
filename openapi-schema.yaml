@@ -1573,8 +1573,14 @@ components:
           type: string
           format: date-time
           readOnly: true
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
+          readOnly: true
       required:
       - answer
+      - citations
       - comment
       - created_at
       - email
@@ -1805,6 +1811,32 @@ components:
       - link
       - position
       - quote
+    Cited:
+      type: object
+      description: |-
+        `article`: what to interpret — the rule an included point is read in; null
+        when the article was deleted or the citation is an interpretation.
+      properties:
+        position:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        label:
+          type: string
+          maxLength: 400
+        article:
+          type: integer
+          nullable: true
+          readOnly: true
+        version:
+          type: integer
+          nullable: true
+          readOnly: true
+      required:
+      - article
+      - label
+      - position
+      - version
     Conversation:
       type: object
       properties:
@@ -2369,6 +2401,11 @@ components:
           type: string
           format: date-time
           readOnly: true
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
+          readOnly: true
     PatchedArticleIncluded:
       type: object
       properties:
@@ -2481,6 +2518,11 @@ components:
           readOnly: true
         handled:
           type: boolean
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
+          readOnly: true
     PatchedSource:
       type: object
       properties:
@@ -2698,8 +2740,14 @@ components:
           readOnly: true
         handled:
           type: boolean
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
+          readOnly: true
       required:
       - answer
+      - citations
       - comment
       - created_at
       - email

@@ -25,6 +25,7 @@ from apps.api.access import SuperadminView
 from apps.api.errors import ServiceError
 from apps.api.views.admin_usage import _since, _start
 from apps.api.views.base import Pages
+from apps.api.views.cited import PREFETCH, CitedSerializer
 from apps.chat.models import Feedback, Message
 
 NOT_COVERED = "not_covered"
@@ -55,6 +56,7 @@ def _gaps() -> QuerySet[Message]:
             ),
         )
         .select_related("conversation__user", "feedback")
+        .prefetch_related(PREFETCH)
     )
 
 
@@ -74,6 +76,7 @@ class QuestionGapSerializer(serializers.ModelSerializer[Message]):
     #: The reporter's comment; null when the answer was not reported.
     comment = serializers.SerializerMethodField()
     handled = serializers.BooleanField(source="is_handled")
+    citations = CitedSerializer(many=True, read_only=True)
 
     class Meta:
         model = Message
@@ -87,6 +90,7 @@ class QuestionGapSerializer(serializers.ModelSerializer[Message]):
             "reasons",
             "comment",
             "handled",
+            "citations",
         ]
         read_only_fields = ["id", "created_at"]
 

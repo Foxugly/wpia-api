@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from apps.api.access import SuperadminView
 from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
+from apps.api.views.cited import PREFETCH, CitedSerializer
 from apps.chat.models import Feedback, Message
 from apps.rules.models import (
     LANGUAGES,
@@ -347,6 +348,7 @@ class AdminFeedbackSerializer(serializers.ModelSerializer[Feedback]):
     )
     question = serializers.SerializerMethodField()
     answer = serializers.CharField(source="message.text", read_only=True)
+    citations = CitedSerializer(source="message.citations", many=True, read_only=True)
 
     class Meta:
         model = Feedback
@@ -358,6 +360,7 @@ class AdminFeedbackSerializer(serializers.ModelSerializer[Feedback]):
             "comment",
             "handled",
             "created_at",
+            "citations",
         ]
         read_only_fields = [f for f in fields if f != "handled"]
 
@@ -375,8 +378,10 @@ class FeedbackListView(SuperadminView, generics.ListAPIView[Feedback]):
     serializer_class = AdminFeedbackSerializer
     pagination_class = Pages
     # Not by `handled`: handling a report would move it to another page.
-    queryset = Feedback.objects.select_related("message__conversation__user").order_by(
-        "-created_at", "-pk"
+    queryset = (
+        Feedback.objects.select_related("message__conversation__user")
+        .prefetch_related(f"message__{PREFETCH}")
+        .order_by("-created_at", "-pk")
     )
 
 
