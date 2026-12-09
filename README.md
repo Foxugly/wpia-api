@@ -18,3 +18,17 @@ Django / DRF, PostgreSQL + pgvector. Interface : `wpia-frontend`.
 
 Les variables sont listées dans `.env.example` ; l'application lit l'environnement du
 processus. Les PDF des règlements vont dans `data/sources/`, ignoré par git.
+
+## Importer un règlement
+
+Le **Markdown** est préférable au PDF : le texte barré (« non applicable en Belgique »)
+disparaît à la lecture d'un PDF. Relire d'abord la liste des articles :
+
+    manage.py ingest_rules data/sources/x.md --source frbn --edition 2030 --language fr --dry-run
+
+## Évaluer la recherche
+
+    manage.py run_eval --rules tests/fixtures/extrait-fictif.md   # extrait inventé
+    manage.py run_eval data/questions.yaml                        # règlements en vigueur
+
+Claude n'est appelé (payant) qu'avec `--answers --user <e-mail>`.

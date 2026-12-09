@@ -246,3 +246,12 @@ def test_an_unclosed_strike_is_reported() -> None:
 def test_bold_that_spans_the_number_leaves_no_mark() -> None:
     parsed = parse_lines(["1.1 A.", "**1.2 Red cards:**"])
     assert parsed.articles[1].text == "Red cards:"
+
+
+@pytest.mark.parametrize(
+    "heading", ["Table des matières", "Inhoudsopgave", "CONTENTS", "Table of contents"]
+)
+def test_the_table_of_contents_is_not_a_section(heading) -> None:
+    text = f"## {heading}\n\n# 1 THE FIELD\n\n1.1 It is wet.\n"
+    parsed = parse_rules(text.encode(), "rules.md")
+    assert [a.section for a in parsed.articles] == ["", ""]
