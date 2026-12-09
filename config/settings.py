@@ -194,6 +194,8 @@ ANTHROPIC_API_KEY = _env("ANTHROPIC_API_KEY")
 ANTHROPIC_MODEL = _env("ANTHROPIC_MODEL", "claude-opus-5-5")
 VOYAGE_API_KEY = _env("VOYAGE_API_KEY")
 VOYAGE_MODEL = _env("VOYAGE_MODEL", "voyage-4-large")
+#: Cosine distance beyond which a passage is off topic (set by run_eval).
+SEARCH_MAX_DISTANCE = float(_env("SEARCH_MAX_DISTANCE", "0.75"))
 
 # Redis db 14 is WPIA' (OPERATIONS.md §3.4): cache + throttle counters only.
 REDIS_URL = _env("REDIS_URL", "redis://127.0.0.1:6379/14")

@@ -1,0 +1,213 @@
+"""Find the articles that answer a question.
+
+Three rankings (words, meaning, quoted article number), merged by reciprocal rank
+fusion: an article well placed in several of them comes first."""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from typing import Any
+
+from django.conf import settings
+from django.contrib.postgres.search import SearchQuery, SearchRank
+from django.db.models import F, Q, QuerySet, Value
+from django.db.models.functions import Coalesce
+from pgvector.django import CosineDistance
+
+from apps.api.errors import ServiceError
+from apps.rules.models import Interpretation, RuleArticle, RuleVersion
+from apps.search.embeddings import embed
+from apps.search.models import TEXT_CONFIG, Chunk, GlossaryTerm
+
+LOGGER = logging.getLogger(__name__)
+
+MAX_QUESTION = 1000
+MAX_WORDS = 40
+#: Chunks read from each ranking.
+DEPTH = 40
+#: The usual constant of reciprocal rank fusion.
+RRF_K = 60
+#: One language per source: the answers are in French.
+LANGUAGE_ORDER = ["fr", "en", "nl"]
+
+#: « article 21 », « art. 21.3 », « 21.3 » (a bare integer is just a figure).
+ARTICLE_NUMBER = re.compile(
+    r"\b(?:art(?:icles?|[.])?|regles?|rules?) {0,2}(\d{1,3}(?:\.\d{1,3}){0,5})"
+    r"|(?<![\d.,])(\d{1,3}(?:\.\d{1,3}){1,5})(?![\d,])"
+)
+APPENDIX_NUMBER = re.compile(r"\b(?:annexe?|appendix|bijlage) {0,2}(\d{1,2})\b")
+NOTE_NUMBER = re.compile(r"\b(frbn|kbzb) {0,2}(\d{1,3})\b")
+
+
+@dataclass
+class Hit:
+    """An article or an interpretation, best first."""
+
+    version: RuleVersion
+    score: float
+    article: RuleArticle | None = None
+    interpretation: Interpretation | None = None
+
+    @property
+    def number(self) -> str:
+        article = self.article or (
+            self.interpretation.article if self.interpretation else None
+        )
+        return article.number if article else ""
+
+
+def _fold(text: str) -> str:
+    """Lower case, no accent, single spaces."""
+    decomposed = unicodedata.normalize("NFKD", text.replace("\x00", " ").lower())
+    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(plain.split())
+
+
+def _english_terms(question: str) -> list[str]:
+    """What the glossary says about the French terms of the question."""
+    folded = _fold(question)
+    out: list[str] = []
+    for term in GlossaryTerm.objects.filter(active=True):
+        for name in (term.term_fr, *term.synonyms_fr):
+            # Each word may be plural.
+            words = [re.escape(word) + "[sx]?" for word in _fold(name).split()]
+            if words and re.search(rf"\b{' '.join(words)}\b", folded):
+                out += term.terms_en
+                break
+    return list(dict.fromkeys(out))
+
+
+def searched_versions() -> list[RuleVersion]:
+    """The active version of each source, in the language closest to French."""
+    chosen: dict[int, RuleVersion] = {}
+    versions = RuleVersion.objects.filter(active=True).select_related("source")
+    for version in sorted(versions, key=lambda v: LANGUAGE_ORDER.index(v.language)):
+        chosen.setdefault(version.source_id, version)
+    return list(chosen.values())
+
+
+def _chunks(versions: list[RuleVersion]) -> QuerySet[Chunk]:
+    return Chunk.objects.filter(
+        Q(article__version__in=versions)
+        | Q(interpretation__article__version__in=versions)
+    ).annotate(
+        priority=Coalesce(
+            "article__version__source__priority",
+            "interpretation__article__version__source__priority",
+        )
+    )
+
+
+def _by_words(
+    question: str, terms: list[str], versions: list[RuleVersion]
+) -> list[int]:
+    """Any word may match, and a rare one counts more (« joueur » is everywhere)."""
+    words = list(dict.fromkeys(re.findall(r"\w+", question.lower())))[:MAX_WORDS]
+    scores: Counter[tuple[int, int]] = Counter()
+    for language in {v.language for v in versions}:
+        chunks = _chunks([v for v in versions if v.language == language])
+        total = chunks.count()
+        for text in words + (terms if language == "en" else []):
+            query = SearchQuery(text, config=TEXT_CONFIG[language])
+            # 1: a long text is not better because it is long.
+            rank = SearchRank(F("search"), query, normalization=Value(1))
+            rows = chunks.filter(search=query).values_list("priority", "pk", rank)
+            weight = math.log(1 + total / (len(rows) or 1))
+            for priority, pk, value in rows:
+                scores[priority, pk] += weight * value
+    ranked = sorted(scores.items(), key=lambda row: (-row[1], row[0]))
+    return [pk for (_, pk), _ in ranked[:DEPTH]]
+
+
+def _by_meaning(
+    question: str, terms: list[str], versions: list[RuleVersion], user: Any
+) -> list[int]:
+    text = "\n".join([question, *terms])[:MAX_QUESTION]
+    try:
+        vector = embed([text], "query", user=user)[0]
+    except ServiceError as exc:
+        # The two other rankings still answer.
+        LOGGER.warning("Search without embeddings: %s", exc.code)
+        return []
+    return list(
+        _chunks(versions)
+        .filter(embedding_model=settings.VOYAGE_MODEL)
+        .annotate(distance=CosineDistance("embedding", vector))
+        .filter(distance__lt=settings.SEARCH_MAX_DISTANCE)
+        .order_by("distance", "priority", "pk")
+        .values_list("pk", flat=True)[:DEPTH]
+    )
+
+
+def _by_number(question: str, versions: list[RuleVersion]) -> list[int]:
+    """The articles the question names."""
+    folded = _fold(question)
+    numbers = [a or b for a, b in ARTICLE_NUMBER.findall(folded)][:10]
+    patterns = [rf"^{n} {i}$" for n, i in NOTE_NUMBER.findall(folded)[:10]]
+    if appendices := APPENDIX_NUMBER.findall(folded)[:5]:
+        # « annexe 3, article 1.1 » is not article 1.1.
+        for appendix in appendices:
+            name = rf"^(annexe?|appendix|bijlage) {appendix}"
+            patterns += [rf"{name}, {re.escape(n)}$" for n in numbers] or [rf"{name}$"]
+    else:
+        patterns += [rf"^([a-z]+ )?{re.escape(n)}$" for n in numbers]
+    out: list[int] = []
+    for pattern in patterns:
+        out += (
+            Chunk.objects.filter(
+                article__version__in=versions, article__number__iregex=pattern
+            )
+            .order_by("article__version__source__priority", "pk")
+            .values_list("pk", flat=True)
+        )
+    return out
+
+
+def search(question: str, *, limit: int = 8, user: Any = None) -> list[Hit]:
+    question = question.replace("\x00", " ")[:MAX_QUESTION].strip()
+    if not re.search(r"\w", question):
+        return []
+    versions = searched_versions()
+    if not versions:
+        return []
+    terms = _english_terms(question)
+    rankings = [
+        _by_number(question, versions),
+        _by_words(question, terms, versions),
+        _by_meaning(question, terms, versions, user),
+    ]
+    chunks = (
+        Chunk.objects.filter(pk__in={pk for ranking in rankings for pk in ranking})
+        .select_related(
+            "article__version__source", "interpretation__article__version__source"
+        )
+        .defer("embedding", "search")
+        .in_bulk()
+    )
+    hits: dict[tuple[str, int], Hit] = {}
+    for ranking in rankings:
+        seen: set[tuple[str, int]] = set()
+        for pk in ranking:
+            if not (chunk := chunks.get(pk)):
+                continue  # deleted meanwhile
+            owner = chunk.article or chunk.interpretation
+            assert owner is not None  # chunk_one_owner
+            key = (type(owner).__name__, owner.pk)
+            # An article counts once per ranking, at its best chunk.
+            if key in seen:
+                continue
+            seen.add(key)
+            if key not in hits:
+                version = (chunk.article or owner.article).version
+                hits[key] = Hit(version, 0.0, chunk.article, chunk.interpretation)
+            hits[key].score += 1 / (RRF_K + len(seen))
+    ordered = sorted(
+        hits.items(),
+        key=lambda kv: (-kv[1].score, kv[1].version.source.priority, kv[0]),
+    )
+    return [hit for _, hit in ordered[:limit]]

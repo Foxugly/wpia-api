@@ -10,14 +10,13 @@ from django.conf import settings
 from django.contrib.postgres.search import SearchVector
 from django.core.files.base import ContentFile
 from django.db import transaction
+from django.db.models import QuerySet
 
 from apps.api.errors import ServiceError
-from apps.rules.models import RuleArticle, RuleSource, RuleVersion
+from apps.rules.models import Interpretation, RuleArticle, RuleSource, RuleVersion
 from apps.rules.parser import ParsedRules, ParseError, parse_rules, split_text
 from apps.search.embeddings import embed
-from apps.search.models import Chunk
-
-TEXT_CONFIG = {"en": "english", "fr": "french", "nl": "dutch"}
+from apps.search.models import TEXT_CONFIG, Chunk
 
 
 @dataclass
@@ -151,7 +150,7 @@ def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
     )
 
 
-def _not_embedded(version: RuleVersion):  # type: ignore[no-untyped-def]
+def _not_embedded(version: RuleVersion) -> QuerySet[Chunk]:
     return Chunk.objects.filter(article__version=version).exclude(
         embedding__isnull=False, embedding_model=settings.VOYAGE_MODEL
     )
@@ -159,8 +158,12 @@ def _not_embedded(version: RuleVersion):  # type: ignore[no-untyped-def]
 
 def embed_version(version: RuleVersion) -> tuple[int, int]:
     """Give every chunk its embedding: (computed, reused from the same text)."""
+    return _embed_chunks(_not_embedded(version))
+
+
+def _embed_chunks(chunks: QuerySet[Chunk]) -> tuple[int, int]:
     model = settings.VOYAGE_MODEL
-    todo = list(_not_embedded(version))
+    todo = list(chunks)
     known = dict(
         Chunk.objects.filter(
             text_hash__in={c.text_hash for c in todo}, embedding_model=model
@@ -195,3 +198,29 @@ def activate(version: RuleVersion) -> None:
         ).update(active=False)
         version.active = True
         version.save(update_fields=["active", "updated_at"])
+
+
+def index_interpretation(interpretation: Interpretation) -> None:
+    """Make an interpretation searchable (call it after each change)."""
+    article = interpretation.article
+    heading = f"{article.number} {article.title}".strip()
+    chunks = []
+    for position, piece in enumerate(split_text(interpretation.text)):
+        text = "\n".join([heading, interpretation.title, piece])
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        chunks.append(
+            Chunk(
+                interpretation=interpretation,
+                position=position,
+                text=text,
+                text_hash=digest,
+            )
+        )
+    with transaction.atomic():
+        interpretation.chunks.all().delete()
+        Chunk.objects.bulk_create(chunks)
+        interpretation.chunks.update(
+            search=SearchVector("text", config=TEXT_CONFIG[article.version.language])
+        )
+    # After the commit: without its embedding, its words still find it.
+    _embed_chunks(interpretation.chunks.filter(embedding=None))
