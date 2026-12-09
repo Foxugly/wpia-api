@@ -1794,10 +1794,15 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        link:
+          type: integer
+          nullable: true
+          readOnly: true
       required:
       - article
       - interpretation
       - label
+      - link
       - position
       - quote
     Conversation:

@@ -5,20 +5,25 @@ cite a text it was really given. An answer that cites nothing is « not covered 
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
+import unicodedata
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
+from django.conf import settings
 from django.db import connection, transaction
+from django.utils import timezone
 
 from apps.ai.client import stream
 from apps.api.errors import ServiceError
 from apps.chat import quota
 from apps.chat.models import Conversation, Message, MessageCitation
 from apps.chat.passages import Block, Passage, passages
-from apps.search.search import Hit, search
+from apps.rules.models import Interpretation
+from apps.search.search import Hit, counterparts, search, searched_versions
 
 LOGGER = logging.getLogger(__name__)
 
@@ -32,7 +37,11 @@ NOT_COVERED = {
 }
 #: Earlier messages of the conversation given to Claude.
 HISTORY = 6
+#: The same first question gets an earlier answer again, if it is this recent.
+REUSE_DAYS = 30
 MARKER = re.compile(r"\[\d{1,3}\]")
+#: An answer cut as it is streamed: each word with the spaces after it.
+WORDS = re.compile(r"\s*\S+\s*")
 
 SYSTEM = """\
 Tu es l'assistant de référence sur le règlement du water-polo, pour des arbitres, \
@@ -50,14 +59,25 @@ quelques phrases ou une courte liste.
 d'articles, mais n'écris pas de références entre crochets : le site les ajoute.
 - Les règles de la FRBN s'appliquent aux compétitions en Belgique et priment ; une \
 disposition « FRBN n » modifie l'article auquel elle se rapporte. Le texte de World \
-Aquatics vaut pour les compétitions internationales : ne le mentionne que s'il diffère \
-ou si la question porte dessus. Le Water Polo 4s a ses propres règles.
+Aquatics vaut pour les compétitions internationales. Le même article peut t'être \
+fourni dans les deux règlements (même numéro) : compare-les sur le point demandé. \
+S'ils diffèrent, dis-le explicitement, par exemple « En Belgique (FRBN)… ; au niveau \
+international (World Aquatics)… », en citant les deux. S'ils disent la même chose, \
+ne mentionne pas World Aquatics, sauf si la question porte dessus. Le Water Polo 4s \
+a ses propres règles.
 - Si les documents ne répondent qu'en partie, dis ce qui manque. S'ils ne répondent \
 pas, dis simplement que la question n'est pas couverte par le règlement fourni.
 - Si la réponse dépend d'un élément que la question ne précise pas, donne les cas.
 - Pas de titres ni de tableaux : du texte, des listes simples, et **gras** pour \
 l'essentiel.
 """
+
+#: The only prefix questions share (the documents and the question differ each
+#: time, and the history is sent without its documents): over the model's 512
+#: token minimum, it is read from the cache by any question within 5 minutes.
+CACHED_SYSTEM = [
+    {"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}
+]
 
 Event = tuple[str, dict[str, Any]]
 
@@ -68,7 +88,81 @@ def _find(question: str, previous: str, user: Any, asked: Message) -> list[Hit]:
         # « et pour le gardien ? » only makes sense after the question before it.
         both = f"{question}\n{previous}"
         hits = hits[:5] + search(both, limit=5, user=user, asked=asked)
-    return hits
+    # The same articles in the other rulebook, to say where they differ.
+    return counterparts(hits)
+
+
+def _normalise(question: str) -> str:
+    """Case, spaces and punctuation aside."""
+    text = unicodedata.normalize("NFKC", question).casefold()
+    text = "".join(" " if unicodedata.category(c)[0] == "P" else c for c in text)
+    return " ".join(text.split())
+
+
+def _state() -> list[str]:
+    """Changes whenever what an answer is made of changes: the rules in force (a
+    sub-article included or not), their interpretations, the prompt, the model."""
+    versions = sorted(searched_versions(), key=lambda v: v.pk)
+    out = [settings.ANTHROPIC_MODEL, SYSTEM]
+    for version in versions:
+        included = version.articles.filter(included=True).order_by("pk")
+        out.append(
+            f"{version.pk} {version.updated_at.isoformat()} "
+            f"{list(included.values_list('pk', flat=True))}"
+        )
+    notes = Interpretation.objects.filter(article__version__in=versions).order_by("pk")
+    out += map(repr, notes.values_list("pk", "article", "title", "text", "date"))
+    return out
+
+
+def reuse_key(question: str) -> str:
+    """Two first questions with this key get the same answer."""
+    text = "\n".join([_normalise(question), *_state()])
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _reusable(key: str) -> Message | None:
+    """A recent answer, written by Claude, that cites the rules and that nobody
+    reported (in any of its copies)."""
+    if Message.objects.filter(reuse_key=key, feedback__isnull=False).exists():
+        return None
+    since = timezone.now() - timedelta(days=REUSE_DAYS)
+    return (
+        Message.objects.filter(
+            role=Message.ASSISTANT,
+            reuse_key=key,
+            reused=False,
+            covered=True,
+            created_at__gte=since,
+        )
+        .order_by("-pk")
+        .first()
+    )
+
+
+def _copy(conversation: Conversation, original: Message, key: str) -> Message:
+    with transaction.atomic():
+        message = Message.objects.create(
+            conversation=conversation,
+            role=Message.ASSISTANT,
+            text=original.text,
+            covered=original.covered,
+            reuse_key=key,
+            reused=True,
+        )
+        MessageCitation.objects.bulk_create(
+            MessageCitation(
+                message=message,
+                article_id=c.article_id,
+                interpretation_id=c.interpretation_id,
+                position=c.position,
+                label=c.label,
+                quote=c.quote,
+            )
+            for c in original.citations.all()
+        )
+        conversation.save(update_fields=["updated_at"])
+    return message
 
 
 def _document(passage: Passage) -> dict[str, Any]:
@@ -147,7 +241,7 @@ def _write(
     messages = [*_history(earlier), {"role": "user", "content": content}]
     _release_connection()
     for event in stream(
-        system=SYSTEM, messages=messages, user=user, kind="ask", asked=asked
+        system=CACHED_SYSTEM, messages=messages, user=user, kind="ask", asked=asked
     ):
         if event.type == "text":
             yield event.text
@@ -157,13 +251,16 @@ def _write(
                 yield "".join(f"[{n}]" for n in numbers)
 
 
-def _save(conversation: Conversation, text: str, citations: _Citations) -> Message:
+def _save(
+    conversation: Conversation, text: str, citations: _Citations, key: str
+) -> Message:
     with transaction.atomic():
         message = Message.objects.create(
             conversation=conversation,
             role=Message.ASSISTANT,
             text=text,
             covered=bool(citations.found),
+            reuse_key=key,
         )
         citations.save(message)
         conversation.save(update_fields=["updated_at"])
@@ -188,6 +285,17 @@ def ask(
     pieces: list[str] = []
     try:
         yield "start", {"conversation": conversation.pk}
+        # A first question only: a follow-up depends on what came before.
+        key = "" if earlier else reuse_key(question)
+        if key and (original := _reusable(key)):
+            # No call: still a question of the day (apps.chat.quota). Word by word,
+            # as Claude writes: the reader must not learn someone else asked it.
+            for piece in WORDS.findall(original.text):
+                pieces.append(piece)
+                yield "delta", {"text": piece}
+            answered = _copy(conversation, original, key)
+            yield "done", {"message": answered.pk}
+            return
         read = passages(_find(question, previous, user, asked))
         citations = _Citations(read)
         source = (
@@ -201,7 +309,7 @@ def ask(
         text = "".join(pieces).strip()
         if not text:
             raise ServiceError("ai_bad_output", "The AI returned nothing.", 502)
-        answered = _save(conversation, text, citations)
+        answered = _save(conversation, text, citations, key)
         yield "done", {"message": answered.pk}
     except ServiceError as exc:
         if day and not pieces:

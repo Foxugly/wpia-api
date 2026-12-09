@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from datetime import date
 from typing import Any
 
-from django.db.models import QuerySet
+from django.db.models import Prefetch, QuerySet
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
@@ -24,14 +24,25 @@ from apps.chat import quota, slots
 from apps.chat.answer import ask
 from apps.chat.models import Conversation, Feedback, Message, MessageCitation
 from apps.chat.throttles import AskRateThrottle
+from apps.rules.tree import reader
 from apps.search.search import MAX_QUESTION
 
 
 class CitationSerializer(serializers.ModelSerializer[MessageCitation]):
+    #: The article page to open: the rule that contains the cited article (or the
+    #: article the interpretation is about); null once deleted.
+    link = serializers.SerializerMethodField()
+
     class Meta:
         model = MessageCitation
-        fields = ["position", "label", "quote", "article", "interpretation"]
+        fields = ["position", "label", "quote", "article", "interpretation", "link"]
         read_only_fields = fields
+
+    def get_link(self, citation: MessageCitation) -> int | None:
+        article = citation.article or (
+            citation.interpretation.article if citation.interpretation else None
+        )
+        return reader(article).pk if article else None
 
 
 class MessageSerializer(serializers.ModelSerializer[Message]):
@@ -72,8 +83,11 @@ class ConversationDetailSerializer(ConversationSerializer):
 
     @extend_schema_field(MessageSerializer(many=True))
     def get_messages(self, conversation: Conversation) -> Any:
+        citations = MessageCitation.objects.select_related(
+            "article__parent__parent", "interpretation__article__parent__parent"
+        )
         messages = conversation.messages.select_related("feedback").prefetch_related(
-            "citations"
+            Prefetch("citations", queryset=citations)
         )
         return MessageSerializer(messages, many=True).data
 

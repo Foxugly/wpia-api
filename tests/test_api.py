@@ -331,3 +331,42 @@ def test_a_user_asks_two_questions_at_once_at_most(api, version) -> None:  # noq
     request_finished.connect(close_old_connections)
     assert post(api).status_code == 200
     assert post(api).status_code == 200
+
+
+def test_a_reused_answer_still_counts_against_the_quota(api, version, claude) -> None:  # noqa: F811
+    ask(api)
+    got = ask(api, "Splashes!")
+    assert got[-1][1]["message"]["text"] == "Oui. [1]"
+    assert len(claude.calls) == 1
+    assert api.get(f"{API}usage/").json()["used"] == 2
+
+
+def test_a_citation_links_to_the_rule_it_is_read_in(api, user, version) -> None:  # noqa: F811
+    from apps.rules.services import set_included
+
+    rule = version.articles.get(number="1.1")
+    point = version.articles.get(number="1.1.1")
+    note = Interpretation.objects.create(article=point, title="Case", text="t")
+    conversation = Conversation.objects.create(user=user)
+    message = Message.objects.create(
+        conversation=conversation, role="assistant", text="a [1][2]"
+    )
+    MessageCitation.objects.create(message=message, article=point, position=1)
+    MessageCitation.objects.create(message=message, interpretation=note, position=2)
+    # Cited as an article of its own, now read within its rule.
+    set_included(point, True)
+    RuleVersion.objects.update(active=False)
+    shown = api.get(f"{API}conversations/{conversation.pk}/").json()
+    links = [c["link"] for c in shown["messages"][0]["citations"]]
+    assert links == [rule.pk, rule.pk]
+    assert api.get(f"{API}articles/{rule.pk}/").status_code == 200
+    # Nothing else of that old version, nor anything once it is not ready.
+    other = version.articles.get(number="2.1")
+    assert api.get(f"{API}articles/{other.pk}/").status_code == 404
+    assert (
+        client_for(make_user("x@x.be")).get(f"{API}articles/{rule.pk}/").status_code
+        == 404
+    )
+    RuleVersion.objects.update(state=RuleVersion.IMPORTING)
+    assert api.get(f"{API}articles/{rule.pk}/").status_code == 404
+    assert api.get(f"{API}articles/{point.pk}/").status_code == 404
