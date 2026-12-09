@@ -95,6 +95,8 @@ class RuleArticle(models.Model):
     #: Order in the document.
     position = models.PositiveIntegerField()
     text = models.TextField()
+    #: Read, searched and cited as part of its parent (2.2.2.1 within 2.2.2).
+    included = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["version", "position"]

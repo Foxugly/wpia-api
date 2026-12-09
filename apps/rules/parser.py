@@ -67,6 +67,8 @@ class ParsedArticle:
     section: str = ""
     parent: str | None = None
     lines: list[str] = field(default_factory=list)
+    #: Part of its parent's rule (apps.rules.tree).
+    included: bool = False
 
     @property
     def text(self) -> str:
@@ -353,33 +355,21 @@ def parse_lines(lines: list[str]) -> ParsedRules:
     return out
 
 
-def _fold(parsed: ParsedRules, depth: int = RULE_DEPTH) -> None:
+def _include_points(parsed: ParsedRules, depth: int = RULE_DEPTH) -> None:
     """Points below `depth` (2.2.2.1…) are read and cited with their rule (2.2.2):
-    alone, « twelve field players; » means nothing."""
+    alone, « twelve field players; » means nothing. The superadmin may split one off."""
     by_number = {a.number: a for a in parsed.articles}
-    kept: list[ParsedArticle] = []
     for article in parsed.articles:
         rule = article
         while len(rule.key) > depth and rule.parent in by_number:
             rule = by_number[rule.parent]
-        if rule is article or len(rule.key) != depth:
-            kept.append(article)
-            continue
-        while rule.lines and not rule.lines[-1].strip():
-            rule.lines.pop()
-        number = article.number.rsplit(", ", 1)[-1]
-        head = f"{number} {article.title}".strip()
-        if article.title or not article.lines:
-            rule.lines += [head, *article.lines]
-        else:
-            rule.lines += [f"{head} {article.lines[0]}", *article.lines[1:]]
-    parsed.articles = kept
+        article.included = rule is not article and len(rule.key) == depth
 
 
 def parse_rules(data: bytes, name: str) -> ParsedRules:
     lines, running = read_lines(data, name)
     out = parse_lines(lines)
-    _fold(out)
+    _include_points(out)
     out.dropped = running + out.dropped
     if not out.articles:
         raise ParseError("No numbered article was found.")

@@ -21,6 +21,7 @@ from pgvector.django import CosineDistance
 
 from apps.api.errors import ServiceError
 from apps.rules.models import Interpretation, RuleArticle, RuleVersion
+from apps.rules.tree import reader
 from apps.search.embeddings import embed
 from apps.search.models import TEXT_CONFIG, Chunk, GlossaryTerm
 
@@ -162,10 +163,13 @@ def _by_number(question: str, versions: list[RuleVersion]) -> list[int]:
         patterns += [rf"^([a-z]+ )?{re.escape(n)}$" for n in numbers]
     out: list[int] = []
     for pattern in patterns:
+        named = RuleArticle.objects.filter(
+            version__in=versions, number__iregex=pattern
+        ).select_related("parent")
+        # A point included in its rule (2.2.2.1) is found as that rule (2.2.2).
+        readers = {reader(article).pk for article in named[:20]}
         out += (
-            Chunk.objects.filter(
-                article__version__in=versions, article__number__iregex=pattern
-            )
+            Chunk.objects.filter(article__in=readers)
             .order_by("article__version__source__priority", "pk")
             .values_list("pk", flat=True)
         )
