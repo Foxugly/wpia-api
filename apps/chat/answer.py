@@ -1,0 +1,185 @@
+"""Answer a question from the official texts, and only from them.
+
+Claude reads the articles found as documents with native citations: it can only
+cite a text it was really given. An answer that cites nothing is « not covered »."""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from django.db import transaction
+
+from apps.ai.client import stream
+from apps.api.errors import ServiceError
+from apps.chat.models import Conversation, Message, MessageCitation
+from apps.chat.passages import Block, Passage, passages
+from apps.search.search import Hit, search
+
+LOGGER = logging.getLogger(__name__)
+
+NOT_COVERED = "Cette question n'est pas couverte par le règlement fourni."
+#: Earlier messages of the conversation given to Claude.
+HISTORY = 6
+MARKER = re.compile(r"\[\d{1,3}\]")
+
+SYSTEM = """\
+Tu es l'assistant de référence sur le règlement du water-polo, pour des arbitres, \
+des joueurs et des entraîneurs.
+
+Réponds en français, uniquement à partir des documents fournis avec la question. Ce \
+sont les textes officiels en vigueur ; n'utilise aucune autre connaissance du \
+water-polo, même si tu la crois exacte, car les règles changent d'une édition à l'autre.
+
+- Commence par la réponse, puis les conditions et exceptions utiles. Reste bref : \
+quelques phrases ou une courte liste.
+- Cite les documents pour chaque règle que tu énonces. Tu peux nommer les numéros \
+d'articles, mais n'écris pas de références entre crochets : le site les ajoute.
+- Les règles de la FRBN s'appliquent aux compétitions en Belgique et priment ; une \
+disposition « FRBN n » modifie l'article auquel elle se rapporte. Le texte de World \
+Aquatics vaut pour les compétitions internationales : ne le mentionne que s'il diffère \
+ou si la question porte dessus. Le Water Polo 4s a ses propres règles.
+- Si les documents ne répondent qu'en partie, dis ce qui manque. S'ils ne répondent \
+pas, dis simplement que la question n'est pas couverte par le règlement fourni.
+- Si la réponse dépend d'un élément que la question ne précise pas, donne les cas.
+"""
+
+Event = tuple[str, dict[str, Any]]
+
+
+def _find(question: str, previous: str, user: Any) -> list[Hit]:
+    hits = search(question, user=user)
+    if previous:
+        # « et pour le gardien ? » only makes sense after the question before it.
+        both = f"{question}\n{previous}"
+        hits = hits[:5] + search(both, limit=5, user=user)
+    return hits
+
+
+def _document(passage: Passage) -> dict[str, Any]:
+    document: dict[str, Any] = {
+        "type": "document",
+        "source": {
+            "type": "content",
+            "content": [{"type": "text", "text": b.text} for b in passage.blocks],
+        },
+        "title": passage.title,
+        "citations": {"enabled": True},
+    }
+    if passage.context:
+        document["context"] = passage.context
+    return document
+
+
+def _history(earlier: list[Message]) -> list[dict[str, Any]]:
+    return [{"role": m.role, "content": MARKER.sub("", m.text)} for m in earlier]
+
+
+class _Citations:
+    """The blocks an answer relies on, numbered in order of appearance."""
+
+    def __init__(self, read: list[Passage]) -> None:
+        self.read = read
+        self.found: dict[Any, tuple[Block, str]] = {}
+
+    def numbers(self, citations: list[Any]) -> list[int]:
+        out: list[int] = []
+        for citation in citations:
+            if getattr(citation, "type", "") != "content_block_location":
+                continue
+            if not 0 <= citation.document_index < len(self.read):
+                continue
+            blocks = self.read[citation.document_index].blocks
+            for block in blocks[citation.start_block_index : citation.end_block_index]:
+                # The official text itself, never a copy by the model.
+                self.found.setdefault(block.key, (block, block.text))
+                number = list(self.found).index(block.key) + 1
+                if number not in out:
+                    out.append(number)
+        return out
+
+    def save(self, message: Message) -> None:
+        MessageCitation.objects.bulk_create(
+            MessageCitation(
+                message=message,
+                article=None if block.interpretation else block.article,
+                interpretation=block.interpretation,
+                position=position,
+                label=block.label,
+                quote=quote,
+            )
+            for position, (block, quote) in enumerate(self.found.values(), 1)
+        )
+
+
+def _write(
+    read: list[Passage],
+    earlier: list[Message],
+    question: str,
+    user: Any,
+    citations: _Citations,
+) -> Iterator[str]:
+    """The answer, piece by piece, with a [n] after each cited sentence."""
+    content = [*map(_document, read), {"type": "text", "text": question}]
+    messages = [*_history(earlier), {"role": "user", "content": content}]
+    for event in stream(system=SYSTEM, messages=messages, user=user, kind="ask"):
+        if event.type == "text":
+            yield event.text
+        elif event.type == "content_block_stop" and event.content_block.type == "text":
+            numbers = citations.numbers(event.content_block.citations or [])
+            if numbers:
+                yield "".join(f"[{n}]" for n in numbers)
+
+
+def _save(conversation: Conversation, text: str, citations: _Citations) -> Message:
+    with transaction.atomic():
+        message = Message.objects.create(
+            conversation=conversation,
+            role=Message.ASSISTANT,
+            text=text,
+            covered=bool(citations.found),
+        )
+        citations.save(message)
+        conversation.save(update_fields=["updated_at"])
+    return message
+
+
+def ask(conversation: Conversation, question: str) -> Iterator[Event]:
+    """`delta`s, then `done`; or `error`, which leaves no trace of the question."""
+    user = conversation.user
+    earlier = list(conversation.messages.order_by("-pk")[:HISTORY])[::-1]
+    previous = next((m.text for m in earlier[::-1] if m.role == Message.USER), "")
+    asked = Message.objects.create(
+        conversation=conversation, role=Message.USER, text=question
+    )
+    answered: Message | None = None
+    try:
+        yield "start", {"conversation": conversation.pk}
+        read = passages(_find(question, previous, user))
+        citations = _Citations(read)
+        pieces: list[str] = []
+        source = (
+            _write(read, earlier, question, user, citations) if read else [NOT_COVERED]
+        )
+        for piece in source:
+            pieces.append(piece)
+            yield "delta", {"text": piece}
+        text = "".join(pieces).strip()
+        if not text:
+            raise ServiceError("ai_bad_output", "The AI returned nothing.", 502)
+        answered = _save(conversation, text, citations)
+        yield "done", {"message": answered.pk}
+    except ServiceError as exc:
+        yield "error", {"code": exc.code}
+    except Exception:
+        # The response has started: an error page is no longer possible.
+        LOGGER.exception("Answering failed")
+        yield "error", {"code": "server_error"}
+    finally:
+        # Failed, or the reader left: asking again starts clean.
+        if answered is None:
+            asked.delete()
+            if not conversation.messages.exists():
+                conversation.delete()
