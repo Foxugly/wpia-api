@@ -1,0 +1,12 @@
+WPIA: spesa IA di oggi oltre {{ threshold }} USD
+Buongiorno,
+
+Il costo dell'IA di oggi ({{ day }}, UTC) ha raggiunto {{ total }} USD, oltre la soglia di allerta di {{ threshold }} USD.
+
+Account che costano di più oggi:
+{% for a in accounts %}- {{ a.email }}: {{ a.cost }} USD
+{% endfor %}
+Il dettaglio è sulla pagina Costi:
+{{ link }}
+
+Questo messaggio viene inviato al massimo una volta al giorno.

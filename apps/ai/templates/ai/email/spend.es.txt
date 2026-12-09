@@ -1,0 +1,12 @@
+WPIA: gasto de IA de hoy por encima de {{ threshold }} USD
+Hola:
+
+El coste de la IA de hoy ({{ day }}, UTC) alcanza {{ total }} USD, por encima del umbral de alerta de {{ threshold }} USD.
+
+Cuentas que más cuestan hoy:
+{% for a in accounts %}- {{ a.email }}: {{ a.cost }} USD
+{% endfor %}
+El detalle está en la página Costes:
+{{ link }}
+
+Este mensaje se envía como máximo una vez al día.

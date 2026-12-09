@@ -1,0 +1,12 @@
+WPIA : dépense IA du jour au-dessus de {{ threshold }} USD
+Bonjour,
+
+Le coût de l'IA aujourd'hui ({{ day }}, UTC) atteint {{ total }} USD, au-delà du seuil d'alerte de {{ threshold }} USD.
+
+Comptes qui coûtent le plus aujourd'hui :
+{% for a in accounts %}- {{ a.email }} : {{ a.cost }} USD
+{% endfor %}
+Le détail est sur la page Coûts :
+{{ link }}
+
+Ce message n'est envoyé qu'une fois par jour.

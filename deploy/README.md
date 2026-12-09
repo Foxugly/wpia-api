@@ -90,6 +90,14 @@ SSM values (`ssm-cloudshell.sh` writes them; `SECRET_KEY`, `WPIA_MFA_ENCRYPTION_
 | `GRAPH_SENDER`, `DEFAULT_FROM_EMAIL` | String | `hello@foxugly.com` |
 | `SENTRY_ENVIRONMENT` | String | `production` |
 | `SENTRY_DSN` | String | optional, project `wpia-backend` |
+| `AI_DAILY_ALERT_USD` | String | optional, default `5`; `0` = off |
+
+**Daily spend alert** (`apps/ai/alerts.py`). When today's AI cost (UTC day, the prices of the
+Costs page) crosses `AI_DAILY_ALERT_USD`, every superadmin gets **one** mail that day (their
+language, on the mail thread) with the total, the 3 accounts that cost the most and a link to
+`/admin/costs`; a warning is logged and sent to Sentry (`capture_message`, when `SENTRY_DSN`
+is set). Checked at each billed call; once per day is kept by the `SpendAlert` row of the day.
+Change the threshold in SSM, then restart as for a secret rotation (below).
 
 `/wpia-frontend/prod/`: `API_BASE_URL=https://wpia-api.foxugly.com`,
 `TURNSTILE_SITE_KEY`, `SENTRY_ENV=production`, `SENTRY_DSN` (optional, project

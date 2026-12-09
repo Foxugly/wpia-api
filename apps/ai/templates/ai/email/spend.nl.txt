@@ -1,0 +1,12 @@
+WPIA: AI-uitgaven vandaag boven {{ threshold }} USD
+Hallo,
+
+De AI-kosten van vandaag ({{ day }}, UTC) bedragen {{ total }} USD, boven de alarmdrempel van {{ threshold }} USD.
+
+Accounts die vandaag het meest kosten:
+{% for a in accounts %}- {{ a.email }}: {{ a.cost }} USD
+{% endfor %}
+Details op de pagina Kosten:
+{{ link }}
+
+Dit bericht wordt maar één keer per dag verzonden.
