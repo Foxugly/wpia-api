@@ -1,0 +1,8 @@
+WPIA: you already have an account
+Hello,
+
+Someone, probably you, tried to sign up to WPIA with this address.
+You already have an account. If you forgot your password, open this link:
+{{ link }}
+
+If you did not ask for this, ignore this message: your account does not change.

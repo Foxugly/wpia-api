@@ -1,4 +1,6 @@
-"""Accounts exist by invitation only; password reset; account deletion."""
+"""Invitations by the superadmin; password reset; account deletion.
+
+Self-registration: tests/test_register_plans.py."""
 
 from __future__ import annotations
 
@@ -35,10 +37,6 @@ def _login(email: str, password: str = PWD):
     return APIClient().post(
         f"{AUTH}login/", {"email": email, "password": password}, format="json"
     )
-
-
-def test_no_public_registration() -> None:
-    assert APIClient().post(f"{AUTH}register/", {}).status_code == 404
 
 
 @pytest.mark.parametrize("mfa", [True, False])

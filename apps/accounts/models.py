@@ -1,4 +1,6 @@
-"""Email-only user (OPERATIONS.md §3.16): no username, `email_confirmed` flag."""
+"""Email-only user (OPERATIONS.md §3.16): no username, `email_confirmed` flag.
+
+Each account has a plan (« formule ») that caps its questions per day."""
 
 from __future__ import annotations
 
@@ -42,6 +44,31 @@ class UserManager(BaseUserManager["User"]):
         return self._create(email, password, **extra)
 
 
+class Plan(models.Model):
+    """A kind of account, edited by the superadmin: how many questions a day.
+
+    Exactly one plan is the default: new accounts, and accounts whose plan ended."""
+
+    name = models.CharField(max_length=60, unique=True)
+    #: Empty = unlimited.
+    daily_questions = models.PositiveIntegerField(null=True, blank=True)
+    is_default = models.BooleanField(default=False)
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=models.Q(is_default=True),
+                name="plan_one_default",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class User(AbstractBaseUser, PermissionsMixin):
     email = models.EmailField(unique=True)
     first_name = models.CharField(max_length=150, blank=True)
@@ -51,6 +78,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
+    #: Empty = the default plan.
+    plan = models.ForeignKey(
+        Plan, null=True, blank=True, on_delete=models.PROTECT, related_name="users"
+    )
+    #: Last day of `plan` (inclusive); after it, the default plan applies.
+    plan_until = models.DateField(null=True, blank=True)
 
     objects = UserManager()
 

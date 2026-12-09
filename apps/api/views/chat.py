@@ -18,7 +18,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.api.views.base import Pages
-from apps.chat import slots
+from apps.chat import quota, slots
 from apps.chat.answer import ask
 from apps.chat.models import Conversation, Feedback, Message, MessageCitation
 from apps.chat.throttles import AskRateThrottle
@@ -127,6 +127,7 @@ class AskView(APIView):
         s = AskSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         question = s.validated_data["question"]
+        quota.check(request.user)
         if pk := s.validated_data.get("conversation"):
             conversation = get_object_or_404(_mine(request), pk=pk)
             slot = slots.take(request.user)
@@ -179,3 +180,20 @@ class FeedbackView(APIView):
             defaults={"comment": s.validated_data["comment"], "handled": False},
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class UsageSerializer(serializers.Serializer[dict[str, Any]]):
+    #: Name of the plan in force; null for a superadmin (no limit).
+    plan = serializers.CharField(allow_null=True)
+    #: Questions a day; null = unlimited.
+    limit = serializers.IntegerField(allow_null=True)
+    used = serializers.IntegerField()
+    remaining = serializers.IntegerField(allow_null=True)
+    #: When `used` goes back to 0.
+    resets_at = serializers.DateTimeField()
+
+
+class UsageView(APIView):
+    @extend_schema(operation_id="usage", responses=UsageSerializer)
+    def get(self, request: Request) -> Response:
+        return Response(UsageSerializer(quota.status(request.user)).data)

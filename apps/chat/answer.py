@@ -14,6 +14,7 @@ from django.db import connection, transaction
 
 from apps.ai.client import stream
 from apps.api.errors import ServiceError
+from apps.chat import quota
 from apps.chat.models import Conversation, Message, MessageCitation
 from apps.chat.passages import Block, Passage, passages
 from apps.search.search import Hit, search
@@ -151,6 +152,7 @@ def _save(conversation: Conversation, text: str, citations: _Citations) -> Messa
         )
         citations.save(message)
         conversation.save(update_fields=["updated_at"])
+        quota.count(conversation.user)
     return message
 
 

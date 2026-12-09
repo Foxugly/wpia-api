@@ -6,7 +6,9 @@ wpia-api: Django/DRF API of **WPIA**, a RAG assistant on the water-polo rules. S
 
 **Public repo:** no secret, no personal data, no real rulebook text (copyright).
 
-- Accounts by invitation only (`apps/accounts/services.invite_user`); TOTP for the superadmin.
+- Accounts: self-registration or invitation, both by a mailed link that sets the password
+  (`apps/accounts/services`); TOTP for the superadmin. Each account has a plan (« formule »)
+  capping its questions per day (`apps/chat/quota.py`), plus a global daily cap.
 - Errors are `{code, detail}`: raise `apps.api.errors.ServiceError`.
 - PostgreSQL + pgvector everywhere (no SQLite).
 - Tests: `STATE=DEV DB_PORT=5433 .venv/Scripts/python.exe -m pytest -q --basetemp=.pytest_tmp`

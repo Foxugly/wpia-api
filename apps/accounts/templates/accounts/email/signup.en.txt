@@ -1,0 +1,8 @@
+WPIA: confirm your address
+Hello,
+
+Thank you for signing up to WPIA, the assistant for the water polo rules.
+To confirm your address and choose your password, open this link:
+{{ link }}
+
+If you did not ask for this, ignore this message: no account will be activated.

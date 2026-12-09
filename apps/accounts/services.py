@@ -1,4 +1,4 @@
-"""Account writes: invitation, (de)activation, deletion."""
+"""Account writes: registration, invitation, (de)activation, deletion."""
 
 from __future__ import annotations
 
@@ -35,6 +35,31 @@ def invite_user(email: str, ui_language: str = "fr") -> Any:
     # After the commit: the link must never point to a rolled-back account.
     emails.send_invitation(user)
     return user
+
+
+def register(email: str, ui_language: str = "fr") -> None:
+    """Anyone may ask for an account: the mailed link (same as an invitation) sets
+    the password, so only the owner of the mailbox ever chooses one.
+
+    The caller answers the same in every case (no account enumeration):
+    - new address: the account is created, pending, and the link is mailed;
+    - pending (registered or invited, never confirmed): the link is mailed again;
+    - confirmed: a mail says the account exists and how to reset the password;
+    - deactivated by the superadmin: nothing is sent."""
+    users = get_user_model().objects
+    with transaction.atomic():
+        user, created = users.get_or_create(
+            email=email.strip().lower(), defaults={"ui_language": ui_language}
+        )
+        if created:
+            user.set_unusable_password()
+            user.save(update_fields=["password"])
+    if not user.is_active:
+        return
+    if user.email_confirmed:
+        emails.send_account_exists(user)
+    else:
+        emails.send_signup(user)
 
 
 def set_active(user: Any, active: bool) -> None:

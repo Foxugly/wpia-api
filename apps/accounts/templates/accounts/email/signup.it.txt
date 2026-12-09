@@ -1,0 +1,8 @@
+WPIA: conferma il tuo indirizzo
+Buongiorno,
+
+Grazie per esserti iscritto a WPIA, l'assistente sul regolamento della pallanuoto.
+Per confermare l'indirizzo e scegliere la password, apri questo link:
+{{ link }}
+
+Se non hai chiesto nulla, ignora questo messaggio: nessun account verrà attivato.

@@ -4,12 +4,18 @@ from typing import Any
 
 from rest_framework import serializers
 
+from apps.accounts.models import UI_LANGUAGES
+
 
 class EmailSerializer(serializers.Serializer[dict[str, Any]]):
     email = serializers.EmailField(max_length=254)
     turnstile_token = serializers.CharField(
         max_length=4096, required=False, allow_blank=True, write_only=True
     )
+
+
+class RegisterSerializer(EmailSerializer):
+    ui_language = serializers.ChoiceField(choices=UI_LANGUAGES, default="fr")
 
 
 class SetPasswordSerializer(serializers.Serializer[dict[str, Any]]):

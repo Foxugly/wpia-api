@@ -1,0 +1,8 @@
+WPIA : confirmez votre adresse
+Bonjour,
+
+Merci de votre inscription à WPIA, l'assistant sur le règlement du water-polo.
+Pour confirmer votre adresse et choisir votre mot de passe, ouvrez ce lien :
+{{ link }}
+
+Si vous n'avez rien demandé, ignorez ce message : aucun compte ne sera activé.
