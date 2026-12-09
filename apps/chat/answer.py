@@ -22,7 +22,14 @@ from apps.search.search import Hit, search
 
 LOGGER = logging.getLogger(__name__)
 
-NOT_COVERED = "Cette question n'est pas couverte par le règlement fourni."
+#: Said without asking Claude when the search finds nothing, in the reader's language.
+NOT_COVERED = {
+    "fr": "Cette question n'est pas couverte par le règlement fourni.",
+    "nl": "Deze vraag wordt niet behandeld in het verstrekte reglement.",
+    "en": "This question is not covered by the rules provided.",
+    "it": "Questa domanda non è coperta dal regolamento fornito.",
+    "es": "Esta pregunta no está cubierta por el reglamento proporcionado.",
+}
 #: Earlier messages of the conversation given to Claude.
 HISTORY = 6
 MARKER = re.compile(r"\[\d{1,3}\]")
@@ -31,9 +38,11 @@ SYSTEM = """\
 Tu es l'assistant de référence sur le règlement du water-polo, pour des arbitres, \
 des joueurs et des entraîneurs.
 
-Réponds en français, uniquement à partir des documents fournis avec la question. Ce \
-sont les textes officiels en vigueur ; n'utilise aucune autre connaissance du \
-water-polo, même si tu la crois exacte, car les règles changent d'une édition à l'autre.
+Réponds dans la langue de la question, sauf si l'utilisateur demande une autre \
+langue, et uniquement à partir des documents fournis avec la question, même \
+s'ils sont dans une autre langue. Ce sont les textes officiels en vigueur ; \
+n'utilise aucune autre connaissance du water-polo, même si tu la crois exacte, car \
+les règles changent d'une édition à l'autre.
 
 - Commence par la réponse, puis les conditions et exceptions utiles. Reste bref : \
 quelques phrases ou une courte liste.
@@ -46,6 +55,8 @@ ou si la question porte dessus. Le Water Polo 4s a ses propres règles.
 - Si les documents ne répondent qu'en partie, dis ce qui manque. S'ils ne répondent \
 pas, dis simplement que la question n'est pas couverte par le règlement fourni.
 - Si la réponse dépend d'un élément que la question ne précise pas, donne les cas.
+- Pas de titres ni de tableaux : du texte, des listes simples, et **gras** pour \
+l'essentiel.
 """
 
 Event = tuple[str, dict[str, Any]]
@@ -177,7 +188,9 @@ def ask(
         read = passages(_find(question, previous, user))
         citations = _Citations(read)
         source = (
-            _write(read, earlier, question, user, citations) if read else [NOT_COVERED]
+            _write(read, earlier, question, user, citations)
+            if read
+            else [NOT_COVERED.get(user.ui_language, NOT_COVERED["fr"])]
         )
         for piece in source:
             pieces.append(piece)
