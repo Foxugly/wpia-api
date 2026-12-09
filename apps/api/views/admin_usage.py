@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -17,6 +17,7 @@ from rest_framework.response import Response
 
 from apps.ai.models import AIUsage
 from apps.api.access import SuperadminView
+from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
 from apps.chat import quota
 from apps.chat.models import Message
@@ -51,8 +52,8 @@ class UsageDaySerializer(_Sums):
 
 
 class UsageAccountSerializer(_Sums):
-    #: Empty once the account is deleted.
-    email = serializers.EmailField(allow_null=True)
+    user = serializers.IntegerField()
+    email = serializers.EmailField()
 
 
 class UsageModelSerializer(_Sums):
@@ -69,6 +70,19 @@ class UsageStatsSerializer(serializers.Serializer[Any]):
     by_model = UsageModelSerializer(many=True)
 
 
+def _since(days: str) -> date:
+    """The first day of the last `days` days (1 to 366), today included."""
+    try:
+        count = min(max(int(days), 1), MAX_DAYS)
+    except ValueError:
+        count = 30
+    return quota.today() - timedelta(days=count - 1)
+
+
+def _start(since: date) -> datetime:
+    return datetime.combine(since, time.min, tzinfo=ZoneInfo(settings.QUOTA_TIME_ZONE))
+
+
 class UsageStatsView(SuperadminView):
     @extend_schema(
         parameters=[
@@ -77,15 +91,9 @@ class UsageStatsView(SuperadminView):
         responses=UsageStatsSerializer,
     )
     def get(self, request: Request) -> Response:
-        try:
-            days = min(max(int(request.query_params.get("days", 30)), 1), MAX_DAYS)
-        except ValueError:
-            days = 30
+        since = _since(request.query_params.get("days", "30"))
         zone = ZoneInfo(settings.QUOTA_TIME_ZONE)
-        since = quota.today() - timedelta(days=days - 1)
-        calls = AIUsage.objects.filter(
-            at__gte=datetime.combine(since, time.min, tzinfo=zone)
-        )
+        calls = AIUsage.objects.filter(at__gte=_start(since))
         by_day = (
             calls.annotate(day=TruncDate("at", tzinfo=zone))
             .values("day")
@@ -114,7 +122,8 @@ class UsageStatsView(SuperadminView):
 
 
 class QuestionCostSerializer(serializers.ModelSerializer[Any]):
-    email = serializers.EmailField(source="conversation.user.email", allow_null=True)
+    user = serializers.IntegerField(source="conversation.user_id")
+    email = serializers.EmailField(source="conversation.user.email")
     calls = serializers.IntegerField()
     input_tokens = serializers.IntegerField()
     output_tokens = serializers.IntegerField()
@@ -127,6 +136,7 @@ class QuestionCostSerializer(serializers.ModelSerializer[Any]):
         fields = [
             "id",
             "created_at",
+            "user",
             "email",
             "text",
             "calls",
@@ -138,6 +148,12 @@ class QuestionCostSerializer(serializers.ModelSerializer[Any]):
         ]
 
 
+@extend_schema(
+    parameters=[
+        OpenApiParameter("user", OpenApiTypes.INT, description="one account only"),
+        OpenApiParameter("days", OpenApiTypes.INT, description="the last 1 to 366"),
+    ]
+)
 class QuestionCostListView(SuperadminView, generics.ListAPIView[Any]):
     """The questions asked, newest first, with what answering each one cost."""
 
@@ -146,9 +162,16 @@ class QuestionCostListView(SuperadminView, generics.ListAPIView[Any]):
 
     def get_queryset(self) -> QuerySet[Message]:
         sums = {name: Sum(f"usage__{name}", default=0) for name in TOKENS}
+        out = Message.objects.filter(role=Message.USER)
+        params = self.request.query_params
+        if user := params.get("user"):
+            if not user.isdigit():
+                raise ServiceError("invalid_filter", "user: an account id.")
+            out = out.filter(conversation__user=int(user))
+        if days := params.get("days"):
+            out = out.filter(created_at__gte=_start(_since(days)))
         return (
-            Message.objects.filter(role=Message.USER)
-            .annotate(calls=Count("usage"), cost=Sum("usage__cost"), **sums)
+            out.annotate(calls=Count("usage"), cost=Sum("usage__cost"), **sums)
             .filter(calls__gt=0)
             .select_related("conversation__user")
             .order_by("-pk")
