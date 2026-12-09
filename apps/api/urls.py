@@ -47,6 +47,14 @@ urlpatterns = [
         admin_rules.InterpretationArchiveView.as_view(),
     ),
     path(
+        "admin/interpretations/draft/",
+        admin_rules.InterpretationDraftView.as_view(),
+    ),
+    path(
+        "admin/interpretations/<int:pk>/validate/",
+        admin_rules.InterpretationValidateView.as_view(),
+    ),
+    path(
         "admin/interpretations/<int:pk>/",
         admin_rules.InterpretationDetailView.as_view(),
     ),

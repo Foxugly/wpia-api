@@ -4,6 +4,7 @@ Errors become `ServiceError`s; the upstream message is only logged."""
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Iterator
@@ -65,22 +66,27 @@ def stream(
     user: Any,
     kind: str,
     asked: Any = None,
+    output_format: dict[str, Any] | None = None,
 ) -> Iterator[Any]:
     """The SDK's events, as they come. The cost is recorded however it ends, the
-    reader leaving included; `asked`: the question (a chat Message) it serves."""
+    reader leaving included; `asked`: the question (a chat Message) it serves;
+    `output_format`: a structured output (`output_config.format`)."""
     if not settings.ANTHROPIC_API_KEY:
         raise ServiceError("ai_not_configured", "ANTHROPIC_API_KEY is not set.", 503)
     outcome = "aborted"
     # The SDK's timeout is between two reads: it does not bound the whole answer.
     deadline = time.monotonic() + settings.ANSWER_MAX_SECONDS
     message: Any = None
+    output_config: dict[str, Any] = {"effort": settings.ANTHROPIC_EFFORT}
+    if output_format is not None:
+        output_config["format"] = output_format
     try:
         with _client().beta.messages.stream(
             model=settings.ANTHROPIC_MODEL,
             max_tokens=MAX_TOKENS,
             betas=[FALLBACK_BETA],
             fallbacks="default",
-            output_config={"effort": settings.ANTHROPIC_EFFORT},
+            output_config=output_config,
             system=system,
             messages=messages,
         ) as events:
@@ -111,3 +117,36 @@ def stream(
         # No message: nothing was answered, nothing is billed.
         if message is not None:
             _record(user, kind, message, outcome, asked)
+
+
+def structured(
+    *,
+    system: str | list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    user: Any,
+    kind: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    """Claude's answer as the JSON object `schema` describes (structured output),
+    streamed like the answers; `ai_bad_output` if it is not one (cut, say)."""
+    text = "".join(
+        event.text
+        for event in stream(
+            system=system,
+            messages=messages,
+            user=user,
+            kind=kind,
+            output_format={"type": "json_schema", "schema": schema},
+        )
+        if event.type == "text"
+    )
+    try:
+        out = json.loads(text)
+    except ValueError as exc:
+        LOGGER.warning("Claude returned no JSON (%s characters)", len(text))
+        raise ServiceError(
+            "ai_bad_output", "The AI returned no usable JSON.", 502
+        ) from exc
+    if not isinstance(out, dict):
+        raise ServiceError("ai_bad_output", "The AI returned no usable JSON.", 502)
+    return out

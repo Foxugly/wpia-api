@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from django.db.models import Q, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_field
 from rest_framework import generics, serializers
@@ -213,7 +213,14 @@ class ArticleView(generics.RetrieveAPIView[RuleArticle]):
                 | Q(pk__in=shown, version__state=RuleVersion.READY)
             )
             .select_related("version__source")
-            .prefetch_related("interpretations")
+            .prefetch_related(
+                Prefetch(
+                    "interpretations",
+                    queryset=Interpretation.objects.filter(
+                        status=Interpretation.VALIDATED
+                    ),
+                )
+            )
         )
 
 

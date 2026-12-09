@@ -115,6 +115,13 @@ class Interpretation(models.Model):
     """An official interpretation or a worked case about one or several articles,
     all of the same version (`apps.rules.services.save_interpretation`)."""
 
+    DRAFT = "draft"
+    VALIDATED = "validated"
+    STATUSES = [(DRAFT, "draft"), (VALIDATED, "validated")]
+    ADMIN = "admin"
+    CLAUDE = "claude"
+    AUTHORS = [(ADMIN, "admin"), (CLAUDE, "claude")]
+
     #: The version of all its articles: deleted with it.
     version = models.ForeignKey(
         RuleVersion, on_delete=models.CASCADE, related_name="interpretations"
@@ -136,6 +143,18 @@ class Interpretation(models.Model):
     )
     #: Its edition replaced, the superadmin chose not to carry it over.
     archived_at = models.DateTimeField(null=True, blank=True)
+    #: Only a validated one is searched and read by the answers; a draft is
+    #: Claude's proposal (apps.rules.drafts), until the superadmin validates it.
+    status = models.CharField(max_length=10, choices=STATUSES, default=VALIDATED)
+    author = models.CharField(max_length=10, choices=AUTHORS, default=ADMIN)
+    #: The answer it was drafted from: handled (its report too) once validated.
+    source_message = models.ForeignKey(
+        "chat.Message",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
 
     class Meta:
         ordering = ["version", "-date", "pk"]

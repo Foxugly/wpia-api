@@ -26,4 +26,5 @@ class RuleArticleAdmin(admin.ModelAdmin):
 @admin.register(Interpretation)
 class InterpretationAdmin(admin.ModelAdmin):
     list_display = ["title", "version", "origin", "date"]
-    raw_id_fields = ["version", "articles", "carried_to"]
+    raw_id_fields = ["version", "articles", "carried_to", "source_message"]
+    list_filter = ["status", "author"]

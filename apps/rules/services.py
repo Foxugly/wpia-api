@@ -371,7 +371,11 @@ def store_interpretation(
 
 
 def index_interpretation(interpretation: Interpretation) -> None:
-    """Make an interpretation searchable (call it after each change)."""
+    """Make an interpretation searchable (call it after each change); a draft
+    is not: never found, never read by an answer."""
+    if interpretation.status != Interpretation.VALIDATED:
+        interpretation.chunks.all().delete()
+        return
     articles = interpretation.ordered_articles()
     headings = [f"{a.number} {a.title}".strip() for a in articles]
     chunks = []

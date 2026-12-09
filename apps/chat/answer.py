@@ -124,7 +124,9 @@ def _state() -> list[str]:
             f"{list(included.values_list('pk', flat=True))}"
         )
     notes = (
-        Interpretation.objects.filter(version__in=versions)
+        Interpretation.objects.filter(
+            version__in=versions, status=Interpretation.VALIDATED
+        )
         .prefetch_related("articles")
         .order_by("pk")
     )

@@ -221,6 +221,13 @@ paths:
           enum:
           - to_carry
         description: 'to_carry: those of a replaced edition, not yet done'
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - draft
+          - validated
       tags:
       - admin
       security:
@@ -242,6 +249,13 @@ paths:
           enum:
           - to_carry
         description: 'to_carry: those of a replaced edition, not yet done'
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - draft
+          - validated
       tags:
       - admin
       requestBody:
@@ -396,6 +410,69 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/Carry'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+  /api/v1/admin/interpretations/{id}/validate/:
+    post:
+      operationId: admin_interpretations_validate
+      description: 'The draft, edited with the fields given if any, is validated:
+        searched and read by the answers; the answer it was drafted from is handled.
+        409 interpretation_not_draft.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedInterpretation'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedInterpretation'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedInterpretation'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+  /api/v1/admin/interpretations/draft/:
+    post:
+      operationId: admin_interpretations_draft
+      description: 'Claude drafts an interpretation correcting this answer (`draft`,
+        never searched until validated). Its errors: ai_unavailable, ai_refused, ai_bad_output,
+        ai_not_configured, draft_without_article.'
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DraftRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DraftRequest'
         required: true
       security:
       - jwtAuth: []
@@ -1885,6 +1962,14 @@ components:
           nullable: true
       required:
       - question
+    AuthorEnum:
+      enum:
+      - admin
+      - claude
+      type: string
+      description: |-
+        * `admin` - admin
+        * `claude` - claude
     Carry:
       type: object
       description: 'The copy: articles of the edition in force (`carry_wrong_version`).'
@@ -2091,6 +2176,21 @@ components:
           type: string
       required:
       - detail
+    DraftRequest:
+      type: object
+      description: |-
+        One answer to correct: a « Questions à traiter » row (`question`, the
+        answer's id) or a report (`feedback`).
+      properties:
+        question:
+          type: integer
+        feedback:
+          type: integer
+        correction:
+          type: string
+          maxLength: 2000
+      required:
+      - correction
     Email:
       type: object
       properties:
@@ -2255,12 +2355,27 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+        author:
+          allOf:
+          - $ref: '#/components/schemas/AuthorEnum'
+          readOnly: true
+        source_message:
+          type: integer
+          readOnly: true
+          nullable: true
       required:
       - article_links
       - articles
+      - author
       - carried_to
       - id
+      - source_message
       - state
+      - status
       - text
       - title
       - version
@@ -2324,7 +2439,10 @@ components:
       properties:
         to_carry:
           type: integer
+        drafts:
+          type: integer
       required:
+      - drafts
       - to_carry
     Invite:
       type: object
@@ -2713,6 +2831,18 @@ components:
           - $ref: '#/components/schemas/InterpretationStateEnum'
           readOnly: true
         carried_to:
+          type: integer
+          readOnly: true
+          nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+        author:
+          allOf:
+          - $ref: '#/components/schemas/AuthorEnum'
+          readOnly: true
+        source_message:
           type: integer
           readOnly: true
           nullable: true
@@ -3180,6 +3310,14 @@ components:
         * `importing` - importing
         * `ready` - ready
         * `failed` - failed
+    StatusEnum:
+      enum:
+      - draft
+      - validated
+      type: string
+      description: |-
+        * `draft` - draft
+        * `validated` - validated
     SubArticle:
       type: object
       properties:
