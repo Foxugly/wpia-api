@@ -284,6 +284,112 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/admin/plans/:
+    get:
+      operationId: admin_plans_list
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Plan'
+          description: ''
+    post:
+      operationId: admin_plans_create
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Plan'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Plan'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Plan'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+          description: ''
+  /api/v1/admin/plans/{id}/:
+    get:
+      operationId: admin_plans_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+          description: ''
+    patch:
+      operationId: admin_plans_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPlan'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPlan'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPlan'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+          description: ''
+    delete:
+      operationId: admin_plans_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/admin/sources/:
     get:
       operationId: admin_sources_list
@@ -995,6 +1101,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/auth/register/:
+    post:
+      operationId: auth_register
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Register'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Register'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/v1/conversations/:
     get:
       operationId: conversations_list
@@ -1139,6 +1277,20 @@ paths:
                 items:
                   $ref: '#/components/schemas/Hit'
           description: ''
+  /api/v1/usage/:
+    get:
+      operationId: usage
+      tags:
+      - usage
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usage'
+          description: ''
 components:
   schemas:
     AccountOut:
@@ -1172,10 +1324,29 @@ components:
           format: date-time
           nullable: true
           title: Dernière connexion
+        date_joined:
+          type: string
+          format: date-time
+        plan:
+          type: integer
+          nullable: true
+        plan_until:
+          type: string
+          format: date
+          nullable: true
+        plan_in_force:
+          type: string
+          nullable: true
+          readOnly: true
+        questions_today:
+          type: integer
+          readOnly: true
       required:
       - email
       - id
       - invited
+      - plan_in_force
+      - questions_today
     AdminFeedback:
       type: object
       properties:
@@ -1820,6 +1991,13 @@ components:
       properties:
         is_active:
           type: boolean
+        plan:
+          type: integer
+          nullable: true
+        plan_until:
+          type: string
+          format: date
+          nullable: true
     PatchedAdminFeedback:
       type: object
       properties:
@@ -1893,6 +2071,30 @@ components:
           type: string
           format: date
           nullable: true
+    PatchedPlan:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 60
+        daily_questions:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+        is_default:
+          type: boolean
+        position:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        users:
+          type: integer
+          readOnly: true
+          default: 0
     PatchedSource:
       type: object
       properties:
@@ -1945,6 +2147,34 @@ components:
       properties:
         active:
           type: boolean
+    Plan:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 60
+        daily_questions:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+        is_default:
+          type: boolean
+        position:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        users:
+          type: integer
+          readOnly: true
+          default: 0
+      required:
+      - id
+      - name
+      - users
     Preview:
       type: object
       properties:
@@ -1996,6 +2226,23 @@ components:
         refresh:
           type: string
           description: Body mode; cookie mode reads the cookie.
+    Register:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        turnstile_token:
+          type: string
+          writeOnly: true
+          maxLength: 4096
+        ui_language:
+          allOf:
+          - $ref: '#/components/schemas/UiLanguageEnum'
+          default: fr
+      required:
+      - email
     RoleEnum:
       enum:
       - user
@@ -2173,6 +2420,29 @@ components:
         * `en` - English
         * `it` - Italiano
         * `es` - Español
+    Usage:
+      type: object
+      properties:
+        plan:
+          type: string
+          nullable: true
+        limit:
+          type: integer
+          nullable: true
+        used:
+          type: integer
+        remaining:
+          type: integer
+          nullable: true
+        resets_at:
+          type: string
+          format: date-time
+      required:
+      - limit
+      - plan
+      - remaining
+      - resets_at
+      - used
     User:
       type: object
       properties:

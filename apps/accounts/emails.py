@@ -64,3 +64,16 @@ def send_password_reset(user: Any) -> threading.Thread | None:
     path = f"reset/{make_key(user)}"
     lang, email = _lang(user), user.email
     return _dispatch(lambda: _send("reset", lang, email, path))
+
+
+def send_signup(user: Any) -> threading.Thread | None:
+    """Registration: the invitation key, a mail of its own."""
+    path = f"signup/{make_key(user, invitation_token_generator)}"
+    lang, email = _lang(user), user.email
+    return _dispatch(lambda: _send("signup", lang, email, path))
+
+
+def send_account_exists(user: Any) -> threading.Thread | None:
+    """Someone registered an address that already has an account."""
+    lang, email = _lang(user), user.email
+    return _dispatch(lambda: _send("exists", lang, email, "forgot-password"))

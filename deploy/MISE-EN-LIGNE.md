@@ -168,8 +168,10 @@ le déploiement. Pour revenir en arrière, on annule le commit sur `main` (voir 
 4. **Toi** : pose quelques questions dont tu connais la réponse, et vérifie les citations.
 5. **Facultatif (Claude)** : `run_eval` sur le serveur, pour régler le seuil de recherche
    `SEARCH_MAX_DISTANCE` à partir de `eval/questions.yaml`.
-6. **Toi** : invite les premiers utilisateurs. Chacun reçoit un mail pour choisir son mot de
-   passe.
+6. **Toi** : dans « Formules », vérifie les limites (Gratuit 5, Starter 10, Pro 50, Ultimate
+   illimité par jour). Les visiteurs s'inscrivent seuls (formule par défaut) ; tu changes la
+   formule d'un compte dans « Utilisateurs », avec une date de fin facultative. Tu peux aussi
+   inviter. Le plafond global `ASK_DAILY_GLOBAL` (500 par jour, SSM) protège la facture.
 
 ## H. Surveillance, Fleet, documentation
 

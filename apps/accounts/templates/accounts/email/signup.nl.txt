@@ -1,0 +1,8 @@
+WPIA: bevestig uw adres
+Hallo,
+
+Bedankt voor uw inschrijving bij WPIA, de assistent voor het waterpoloreglement.
+Open deze link om uw adres te bevestigen en uw wachtwoord te kiezen:
+{{ link }}
+
+Hebt u niets gevraagd, negeer dan dit bericht: er wordt geen account geactiveerd.

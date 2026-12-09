@@ -1,0 +1,8 @@
+WPIA: hai già un account
+Buongiorno,
+
+Qualcuno, probabilmente tu, ha chiesto di iscriversi a WPIA con questo indirizzo.
+Hai già un account. Se hai dimenticato la password, apri questo link:
+{{ link }}
+
+Se non hai chiesto nulla, ignora questo messaggio: il tuo account non cambia.

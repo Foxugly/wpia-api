@@ -193,6 +193,15 @@ WPIA_MAIL_ASYNC = _env_bool("WPIA_MAIL_ASYNC", True)
 WPIA_JOBS_ASYNC = _env_bool("WPIA_JOBS_ASYNC", True)
 #: A conversation unused for this long is deleted (purge_conversations, GDPR).
 CONVERSATION_DAYS = int(_env("CONVERSATION_DAYS", "180"))
+#: A self-registered account whose mail was never confirmed is deleted after this.
+UNCONFIRMED_DAYS = int(_env("UNCONFIRMED_DAYS", "7"))
+
+#: Questions per day: each account's plan sets its own limit (apps.chat.quota).
+#: The day ends at midnight in this zone.
+QUOTA_TIME_ZONE = _env("QUOTA_TIME_ZONE", "Europe/Brussels")
+#: Every account together, superadmins aside; 0 = no global cap. A guard against
+#: a wave of free accounts, well before the Anthropic monthly cap cuts everything.
+ASK_DAILY_GLOBAL = int(_env("ASK_DAILY_GLOBAL", "500"))
 
 # Claude (answers) and Voyage (embeddings). No key = 503 ai_not_configured.
 ANTHROPIC_API_KEY = _env("ANTHROPIC_API_KEY")
@@ -261,7 +270,7 @@ REST_FRAMEWORK = {
         "email": _env("THROTTLE_EMAIL", "5/hour"),
         "delete_account": _env("THROTTLE_DELETE_ACCOUNT", "5/hour"),
         # Claude calls cost money: per user.
-        "ask": _env("THROTTLE_ASK", "50/day"),
+        "ask": _env("THROTTLE_ASK", "120/hour"),
         "search": _env("THROTTLE_SEARCH", "200/hour"),
     },
     # nginx is the single reverse proxy: trust only the last X-Forwarded-For

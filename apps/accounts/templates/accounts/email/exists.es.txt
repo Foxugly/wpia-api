@@ -1,0 +1,8 @@
+WPIA: ya tienes una cuenta
+Hola:
+
+Alguien, probablemente tú, ha intentado registrarse en WPIA con esta dirección.
+Ya tienes una cuenta. Si has olvidado tu contraseña, abre este enlace:
+{{ link }}
+
+Si no has pedido nada, ignora este mensaje: tu cuenta no cambia.

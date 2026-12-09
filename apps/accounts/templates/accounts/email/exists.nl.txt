@@ -1,0 +1,8 @@
+WPIA: u hebt al een account
+Hallo,
+
+Iemand, waarschijnlijk uzelf, wilde zich met dit adres inschrijven bij WPIA.
+U hebt al een account. Bent u uw wachtwoord vergeten, open dan deze link:
+{{ link }}
+
+Hebt u niets gevraagd, negeer dan dit bericht: uw account blijft ongewijzigd.

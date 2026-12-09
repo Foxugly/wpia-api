@@ -1,6 +1,7 @@
-"""Account flows without allauth (OPERATIONS.md 3.16): no public registration.
+"""Account flows without allauth (OPERATIONS.md 3.16).
 
-The password-reset request answers the same whether or not the account exists.
+Registration and the password-reset request answer the same whether or not the
+account exists. Both are behind Turnstile and the per-IP mail throttle.
 """
 
 from __future__ import annotations
@@ -26,9 +27,10 @@ from apps.accounts.serializers import (
     DeleteAccountSerializer,
     DetailSerializer,
     EmailSerializer,
+    RegisterSerializer,
     SetPasswordSerializer,
 )
-from apps.accounts.services import delete_account
+from apps.accounts.services import delete_account, register
 from apps.accounts.throttles import DeleteRateThrottle, EmailRateThrottle
 from apps.accounts.turnstile import remote_ip, turnstile_enabled, verify_turnstile_token
 from apps.api.errors import ServiceError
@@ -41,6 +43,27 @@ class _Anonymous(APIView):
     throttle_classes = [EmailRateThrottle]
 
 
+def _human(request: Request, data: dict[str, Any]) -> None:
+    token = data.get("turnstile_token", "")
+    if turnstile_enabled() and not verify_turnstile_token(token, remote_ip(request)):
+        raise ServiceError("captcha_failed", "The anti-robot check failed.")
+
+
+class RegisterView(_Anonymous):
+    @extend_schema(
+        operation_id="auth_register",
+        request=RegisterSerializer,
+        responses={200: DetailSerializer, 400: ErrorSerializer},
+    )
+    def post(self, request: Request) -> response.Response:
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        _human(request, data)
+        register(data["email"], data["ui_language"])
+        return response.Response({"detail": "Check your mailbox to continue."})
+
+
 class PasswordResetView(_Anonymous):
     @extend_schema(
         operation_id="auth_password_reset",
@@ -51,11 +74,7 @@ class PasswordResetView(_Anonymous):
         serializer = EmailSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        token = data.get("turnstile_token", "")
-        if turnstile_enabled() and not verify_turnstile_token(
-            token, remote_ip(request)
-        ):
-            raise ServiceError("captcha_failed", "The anti-robot check failed.")
+        _human(request, data)
         user = (
             get_user_model()
             .objects.filter(email=data["email"].strip().lower(), is_active=True)

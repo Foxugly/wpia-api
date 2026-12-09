@@ -1,0 +1,8 @@
+WPIA: confirma tu dirección
+Hola:
+
+Gracias por registrarte en WPIA, el asistente sobre el reglamento de waterpolo.
+Para confirmar tu dirección y elegir tu contraseña, abre este enlace:
+{{ link }}
+
+Si no has pedido nada, ignora este mensaje: no se activará ninguna cuenta.
