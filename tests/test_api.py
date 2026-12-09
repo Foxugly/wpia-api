@@ -208,7 +208,9 @@ def test_an_old_version_is_hidden_but_its_cited_articles_stay(
         conversation=conversation, role="assistant", text="a"
     )
     MessageCitation.objects.create(message=message, article=article, position=1)
-    assert api.get(url).json()["version"]["active"] is False
+    body = api.get(url).json()
+    assert body["version"]["active"] is False
+    assert (body["previous"], body["next"]) == (None, None)  # would be hidden
     other = client_for(make_user("other@x.be"))
     assert other.get(url).status_code == 404
 

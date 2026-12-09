@@ -16,7 +16,13 @@ from rest_framework.views import APIView
 from apps.chat.models import MessageCitation
 from apps.chat.throttles import SearchRateThrottle
 from apps.rules.models import Interpretation, RuleArticle, RuleVersion
-from apps.rules.tree import included_points, reader, whole_text
+from apps.rules.tree import (
+    ancestors,
+    included_points,
+    neighbours,
+    reader,
+    whole_text,
+)
 from apps.search.search import search
 
 
@@ -79,11 +85,22 @@ class SubArticleSerializer(serializers.ModelSerializer[RuleArticle]):
         read_only_fields = fields
 
 
+class ArticleLinkSerializer(serializers.ModelSerializer[RuleArticle]):
+    class Meta:
+        model = RuleArticle
+        fields = ["id", "number", "title"]
+        read_only_fields = fields
+
+
 class ArticleDetailSerializer(ArticleSerializer):
     version = RuleVersionSerializer(read_only=True)
     interpretations = InterpretationOutSerializer(many=True, read_only=True)
     #: Its direct sub-articles: included ones are part of this rule.
     children = serializers.SerializerMethodField()
+    ancestors = serializers.SerializerMethodField()
+    #: The rules read before and after it (included points skipped).
+    previous = serializers.SerializerMethodField()
+    next = serializers.SerializerMethodField()
 
     class Meta(ArticleSerializer.Meta):
         fields = [
@@ -92,8 +109,39 @@ class ArticleDetailSerializer(ArticleSerializer):
             "version",
             "interpretations",
             "children",
+            "ancestors",
+            "previous",
+            "next",
         ]
         read_only_fields = fields
+
+    @extend_schema_field(ArticleLinkSerializer(many=True))
+    def get_ancestors(self, article: RuleArticle) -> list[dict[str, Any]]:
+        """From the chapter down to its parent."""
+        return list(ArticleLinkSerializer(ancestors(article), many=True).data)
+
+    @extend_schema_field(ArticleLinkSerializer(allow_null=True))
+    def get_previous(self, article: RuleArticle) -> dict[str, Any] | None:
+        """The rule read before it; none in an old edition (not readable)."""
+        return self._link(self._neighbours(article)[0])
+
+    @extend_schema_field(ArticleLinkSerializer(allow_null=True))
+    def get_next(self, article: RuleArticle) -> dict[str, Any] | None:
+        """The rule read after it; none in an old edition (not readable)."""
+        return self._link(self._neighbours(article)[1])
+
+    def _neighbours(
+        self, article: RuleArticle
+    ) -> tuple[RuleArticle | None, RuleArticle | None]:
+        cache: dict[int, Any] = self.context.setdefault("neighbours", {})
+        if article.pk not in cache:
+            active = article.version.active
+            cache[article.pk] = neighbours(article) if active else (None, None)
+        return cache[article.pk]  # type: ignore[no-any-return]
+
+    @staticmethod
+    def _link(article: RuleArticle | None) -> dict[str, Any] | None:
+        return dict(ArticleLinkSerializer(article).data) if article else None
 
     @extend_schema_field(SubArticleSerializer(many=True))
     def get_children(self, article: RuleArticle) -> list[dict[str, Any]]:
