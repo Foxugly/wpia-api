@@ -1,8 +1,31 @@
 from django.urls import path
 
-from apps.api.views import admin_users
+from apps.api.views import admin_rules, admin_users, chat, rules
 
 urlpatterns = [
+    path("ask/", chat.AskView.as_view()),
+    path("conversations/", chat.ConversationListView.as_view()),
+    path("conversations/<int:pk>/", chat.ConversationDetailView.as_view()),
+    path("feedback/", chat.FeedbackView.as_view()),
+    path("rules/", rules.RuleListView.as_view()),
+    path("rules/search/", rules.RuleSearchView.as_view()),
+    path("rules/<int:pk>/", rules.RuleDetailView.as_view()),
+    path("articles/<int:pk>/", rules.ArticleView.as_view()),
     path("admin/users/", admin_users.AccountListView.as_view()),
     path("admin/users/<int:user_id>/", admin_users.AccountDetailView.as_view()),
+    path("admin/sources/", admin_rules.SourceListView.as_view()),
+    path("admin/sources/<int:pk>/", admin_rules.SourceDetailView.as_view()),
+    path("admin/versions/", admin_rules.VersionListView.as_view()),
+    path("admin/versions/preview/", admin_rules.VersionPreviewView.as_view()),
+    path("admin/versions/<int:pk>/", admin_rules.VersionDetailView.as_view()),
+    path("admin/versions/<int:pk>/embed/", admin_rules.VersionEmbedView.as_view()),
+    path("admin/interpretations/", admin_rules.InterpretationListView.as_view()),
+    path(
+        "admin/interpretations/<int:pk>/",
+        admin_rules.InterpretationDetailView.as_view(),
+    ),
+    path("admin/glossary/", admin_rules.GlossaryListView.as_view()),
+    path("admin/glossary/<int:pk>/", admin_rules.GlossaryDetailView.as_view()),
+    path("admin/feedback/", admin_rules.FeedbackListView.as_view()),
+    path("admin/feedback/<int:pk>/", admin_rules.FeedbackDetailView.as_view()),
 ]

@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import threading
 from dataclasses import dataclass
 from datetime import date
 
 from django.conf import settings
 from django.contrib.postgres.search import SearchVector
 from django.core.files.base import ContentFile
-from django.db import transaction
-from django.db.models import QuerySet
+from django.db import connections, transaction
+from django.db.models import Q, QuerySet
 
 from apps.api.errors import ServiceError
 from apps.rules.models import Interpretation, RuleArticle, RuleSource, RuleVersion
 from apps.rules.parser import ParsedRules, ParseError, parse_rules, split_text
 from apps.search.embeddings import embed
 from apps.search.models import TEXT_CONFIG, Chunk
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -150,15 +154,15 @@ def _write_articles(version: RuleVersion, parsed: ParsedRules) -> None:
     )
 
 
-def _not_embedded(version: RuleVersion) -> QuerySet[Chunk]:
-    return Chunk.objects.filter(article__version=version).exclude(
-        embedding__isnull=False, embedding_model=settings.VOYAGE_MODEL
-    )
+def not_embedded(version: RuleVersion) -> QuerySet[Chunk]:
+    return Chunk.objects.filter(
+        Q(article__version=version) | Q(interpretation__article__version=version)
+    ).exclude(embedding__isnull=False, embedding_model=settings.VOYAGE_MODEL)
 
 
 def embed_version(version: RuleVersion) -> tuple[int, int]:
     """Give every chunk its embedding: (computed, reused from the same text)."""
-    return _embed_chunks(_not_embedded(version))
+    return _embed_chunks(not_embedded(version))
 
 
 def _embed_chunks(chunks: QuerySet[Chunk]) -> tuple[int, int]:
@@ -189,7 +193,7 @@ def activate(version: RuleVersion) -> None:
         version.refresh_from_db()
         if version.state != RuleVersion.READY or not version.articles.exists():
             raise ServiceError("version_not_ready", "This version is not ready.")
-        if _not_embedded(version).exists():
+        if not_embedded(version).exists():
             raise ServiceError(
                 "embeddings_missing", "Compute the embeddings of this version first."
             )
@@ -223,4 +227,50 @@ def index_interpretation(interpretation: Interpretation) -> None:
             search=SearchVector("text", config=TEXT_CONFIG[article.version.language])
         )
     # After the commit: without its embedding, its words still find it.
-    _embed_chunks(interpretation.chunks.filter(embedding=None))
+    try:
+        _embed_chunks(interpretation.chunks.filter(embedding=None))
+    except ServiceError as exc:
+        LOGGER.warning("Interpretation without embedding: %s", exc.code)
+
+
+def deactivate(version: RuleVersion) -> None:
+    """The assistant no longer answers from this version."""
+    RuleVersion.objects.filter(pk=version.pk).update(active=False)
+
+
+def delete_version(version: RuleVersion) -> None:
+    with transaction.atomic():
+        RuleSource.objects.select_for_update().get(pk=version.source_id)
+        version.refresh_from_db()
+        if version.active:
+            raise ServiceError("version_active", "Activate another version first.")
+        version.delete()
+    if version.file:
+        version.file.delete(save=False)
+
+
+def start_embedding(version: RuleVersion) -> None:
+    """Compute the missing embeddings on a background thread (no Celery here).
+
+    Interrupted (a deploy), it is simply started again."""
+
+    def job() -> None:
+        try:
+            embed_version(version)
+        except ServiceError as exc:
+            LOGGER.error("Embedding of version %s failed: %s", version.pk, exc.code)
+
+    if not settings.WPIA_JOBS_ASYNC:
+        job()
+        return
+
+    def run() -> None:
+        try:
+            job()
+        except Exception:
+            LOGGER.exception("Embedding of version %s failed", version.pk)
+        finally:
+            # A thread's connection is never reused by a request: close it.
+            connections.close_all()
+
+    threading.Thread(target=run, name="wpia-embed", daemon=True).start()

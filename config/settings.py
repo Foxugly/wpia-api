@@ -189,6 +189,11 @@ TURNSTILE_SECRET_KEY = _env("TURNSTILE_SECRET_KEY")
 #: Send account mails on a background thread (no timing hint about accounts).
 WPIA_MAIL_ASYNC = _env_bool("WPIA_MAIL_ASYNC", True)
 
+#: Embed an imported rulebook on a background thread.
+WPIA_JOBS_ASYNC = _env_bool("WPIA_JOBS_ASYNC", True)
+#: A conversation unused for this long is deleted (purge_conversations, GDPR).
+CONVERSATION_DAYS = int(_env("CONVERSATION_DAYS", "180"))
+
 # Claude (answers) and Voyage (embeddings). No key = 503 ai_not_configured.
 ANTHROPIC_API_KEY = _env("ANTHROPIC_API_KEY")
 ANTHROPIC_MODEL = _env("ANTHROPIC_MODEL", "claude-opus-5-5")
@@ -255,6 +260,7 @@ REST_FRAMEWORK = {
         "delete_account": _env("THROTTLE_DELETE_ACCOUNT", "5/hour"),
         # Claude calls cost money: per user.
         "ask": _env("THROTTLE_ASK", "50/day"),
+        "search": _env("THROTTLE_SEARCH", "200/hour"),
     },
     # nginx is the single reverse proxy: trust only the last X-Forwarded-For
     # entry, never what the client put there itself.

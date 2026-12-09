@@ -1,0 +1,316 @@
+"""Superadmin: sources, versions, interpretations, glossary, reported answers."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.db.models import Count, Q, QuerySet
+from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import extend_schema
+from rest_framework import generics, serializers, status
+from rest_framework.parsers import MultiPartParser
+from rest_framework.request import Request
+from rest_framework.response import Response
+
+from apps.api.access import SuperadminView
+from apps.api.errors import ServiceError
+from apps.api.views.base import Pages
+from apps.chat.models import Feedback, Message
+from apps.rules.models import LANGUAGES, Interpretation, RuleSource, RuleVersion
+from apps.rules.services import (
+    activate,
+    deactivate,
+    delete_version,
+    import_rules,
+    index_interpretation,
+    not_embedded,
+    parse,
+    start_embedding,
+)
+from apps.search.models import GlossaryTerm
+
+MAX_UPLOAD = 30 * 1024 * 1024
+
+
+class SourceSerializer(serializers.ModelSerializer[RuleSource]):
+    class Meta:
+        model = RuleSource
+        fields = ["id", "name", "slug", "organisation", "priority"]
+
+
+class SourceListView(SuperadminView, generics.ListCreateAPIView[RuleSource]):
+    serializer_class = SourceSerializer
+    pagination_class = None
+    queryset = RuleSource.objects.all()
+
+
+class SourceDetailView(SuperadminView, generics.UpdateAPIView[RuleSource]):
+    http_method_names = ["patch", "options"]
+    serializer_class = SourceSerializer
+    queryset = RuleSource.objects.all()
+
+
+class AdminVersionSerializer(serializers.ModelSerializer[RuleVersion]):
+    source_name = serializers.CharField(source="source.name", read_only=True)
+    articles = serializers.IntegerField(source="article_count", read_only=True)
+    #: Passages whose embedding is not computed yet (0 = can be activated).
+    missing_embeddings = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RuleVersion
+        fields = [
+            "id",
+            "source",
+            "source_name",
+            "edition",
+            "language",
+            "valid_from",
+            "valid_to",
+            "file_name",
+            "state",
+            "active",
+            "articles",
+            "missing_embeddings",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_missing_embeddings(self, version: RuleVersion) -> int:
+        return not_embedded(version).count()
+
+
+class VersionUploadSerializer(serializers.Serializer[dict[str, Any]]):
+    file = serializers.FileField()
+    source = serializers.PrimaryKeyRelatedField(queryset=RuleSource.objects.all())
+    edition = serializers.CharField(max_length=60)
+    language = serializers.ChoiceField(choices=LANGUAGES)
+    valid_from = serializers.DateField(required=False)
+    valid_to = serializers.DateField(required=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        start, end = attrs.get("valid_from"), attrs.get("valid_to")
+        if start and end and end < start:
+            raise serializers.ValidationError({"valid_to": "Before valid_from."})
+        return attrs
+
+
+class PreviewUploadSerializer(serializers.Serializer[dict[str, Any]]):
+    file = serializers.FileField()
+
+
+class PreviewArticleSerializer(serializers.Serializer[Any]):
+    number = serializers.CharField()
+    title = serializers.CharField()
+    text = serializers.CharField()
+
+
+class PreviewSerializer(serializers.Serializer[Any]):
+    articles = PreviewArticleSerializer(many=True)
+    warnings = serializers.ListField(child=serializers.CharField())
+    #: Lines that will not be imported.
+    preamble = serializers.ListField(child=serializers.CharField())
+    dropped = serializers.ListField(child=serializers.CharField())
+
+
+class VersionPatchSerializer(serializers.Serializer[dict[str, Any]]):
+    active = serializers.BooleanField()
+
+
+def _versions() -> QuerySet[RuleVersion]:
+    return RuleVersion.objects.select_related("source").annotate(
+        article_count=Count("articles")
+    )
+
+
+def _out(pk: int) -> dict[str, Any]:
+    return dict(AdminVersionSerializer(_versions().get(pk=pk)).data)
+
+
+def _read(upload: Any) -> tuple[bytes, str]:
+    if (upload.size or 0) > MAX_UPLOAD:
+        raise ServiceError("file_too_large", "A rulebook is 30 MB at most.")
+    return upload.read(), upload.name or ""
+
+
+class VersionListView(SuperadminView):
+    parser_classes = [MultiPartParser]
+
+    @extend_schema(
+        operation_id="admin_versions_list",
+        responses=AdminVersionSerializer(many=True),
+    )
+    def get(self, request: Request) -> Response:
+        return Response(AdminVersionSerializer(_versions(), many=True).data)
+
+    @extend_schema(
+        operation_id="admin_versions_import",
+        description="Import a rulebook, inactive. Its embeddings follow.",
+        request=VersionUploadSerializer,
+        responses={201: AdminVersionSerializer},
+    )
+    def post(self, request: Request) -> Response:
+        s = VersionUploadSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        fields = dict(s.validated_data)
+        data, name = _read(fields.pop("file"))
+        version = import_rules(
+            fields.pop("source"), data=data, name=name, with_embeddings=False, **fields
+        ).version
+        start_embedding(version)
+        return Response(_out(version.pk), status=status.HTTP_201_CREATED)
+
+
+class VersionPreviewView(SuperadminView):
+    parser_classes = [MultiPartParser]
+
+    @extend_schema(
+        operation_id="admin_versions_preview",
+        description="What an import would give. Writes nothing.",
+        request=PreviewUploadSerializer,
+        responses=PreviewSerializer,
+    )
+    def post(self, request: Request) -> Response:
+        s = PreviewUploadSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        return Response(PreviewSerializer(parse(*_read(s.validated_data["file"]))).data)
+
+
+class VersionDetailView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_versions_update",
+        request=VersionPatchSerializer,
+        responses=AdminVersionSerializer,
+    )
+    def patch(self, request: Request, pk: int) -> Response:
+        s = VersionPatchSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        version = get_object_or_404(RuleVersion, pk=pk)
+        (activate if s.validated_data["active"] else deactivate)(version)
+        return Response(_out(pk))
+
+    @extend_schema(operation_id="admin_versions_delete", responses={204: None})
+    def delete(self, request: Request, pk: int) -> Response:
+        delete_version(get_object_or_404(RuleVersion, pk=pk))
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class VersionEmbedView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_versions_embed",
+        description="Compute the missing embeddings, in the background.",
+        request=None,
+        responses={202: AdminVersionSerializer},
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        start_embedding(get_object_or_404(RuleVersion, pk=pk))
+        return Response(_out(pk), status=status.HTTP_202_ACCEPTED)
+
+
+class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
+    article_number = serializers.CharField(source="article.number", read_only=True)
+    version = serializers.CharField(source="article.version", read_only=True)
+
+    class Meta:
+        model = Interpretation
+        fields = [
+            "id",
+            "article",
+            "article_number",
+            "version",
+            "title",
+            "text",
+            "origin",
+            "date",
+        ]
+
+
+class InterpretationMixin(SuperadminView):
+    serializer_class = InterpretationSerializer
+    queryset = Interpretation.objects.select_related("article__version__source")
+
+    def _save(self, serializer: Any) -> None:
+        index_interpretation(serializer.save())
+
+    perform_create = perform_update = _save
+
+
+class InterpretationListView(
+    InterpretationMixin, generics.ListCreateAPIView[Interpretation]
+):
+    pagination_class = Pages
+
+
+class InterpretationDetailView(
+    InterpretationMixin, generics.RetrieveUpdateDestroyAPIView[Interpretation]
+):
+    http_method_names = ["get", "patch", "delete", "options"]
+
+
+class GlossarySerializer(serializers.ModelSerializer[GlossaryTerm]):
+    class Meta:
+        model = GlossaryTerm
+        fields = ["id", "term_fr", "synonyms_fr", "terms_en", "active"]
+
+    def validate_term_fr(self, value: str) -> str:
+        same = GlossaryTerm.objects.filter(term_fr__iexact=value)
+        if self.instance:
+            same = same.exclude(pk=self.instance.pk)
+        if same.exists():
+            raise serializers.ValidationError("This term already exists.", "unique")
+        return value
+
+
+class GlossaryListView(SuperadminView, generics.ListCreateAPIView[GlossaryTerm]):
+    serializer_class = GlossarySerializer
+    pagination_class = None
+    queryset = GlossaryTerm.objects.all()
+
+
+class GlossaryDetailView(
+    SuperadminView, generics.RetrieveUpdateDestroyAPIView[GlossaryTerm]
+):
+    http_method_names = ["get", "patch", "delete", "options"]
+    serializer_class = GlossarySerializer
+    queryset = GlossaryTerm.objects.all()
+
+
+class AdminFeedbackSerializer(serializers.ModelSerializer[Feedback]):
+    email = serializers.EmailField(
+        source="message.conversation.user.email", read_only=True
+    )
+    question = serializers.SerializerMethodField()
+    answer = serializers.CharField(source="message.text", read_only=True)
+
+    class Meta:
+        model = Feedback
+        fields = [
+            "id",
+            "email",
+            "question",
+            "answer",
+            "comment",
+            "handled",
+            "created_at",
+        ]
+        read_only_fields = [f for f in fields if f != "handled"]
+
+    def get_question(self, feedback: Feedback) -> str:
+        """Only the question reported, never the rest of the conversation."""
+        asked = Message.objects.filter(
+            Q(pk__lt=feedback.message_id),
+            conversation=feedback.message.conversation_id,
+            role=Message.USER,
+        ).last()
+        return asked.text if asked else ""
+
+
+class FeedbackListView(SuperadminView, generics.ListAPIView[Feedback]):
+    serializer_class = AdminFeedbackSerializer
+    pagination_class = Pages
+    queryset = Feedback.objects.select_related("message__conversation__user")
+
+
+class FeedbackDetailView(SuperadminView, generics.UpdateAPIView[Feedback]):
+    http_method_names = ["patch", "options"]
+    serializer_class = AdminFeedbackSerializer
+    queryset = Feedback.objects.select_related("message__conversation__user")
