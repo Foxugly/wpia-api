@@ -431,10 +431,10 @@ def test_the_same_first_question_reuses_the_answer(
     events = ask(second, "  splashes  ")
     assert len(claude.calls) == 1
     copy = answered(second)
-    assert events[1:] == [
-        ("delta", {"text": first.text}),
-        ("done", {"message": copy.pk}),
-    ]
+    assert events[-1] == ("done", {"message": copy.pk})
+    # Streamed word by word like any answer: nothing tells it was asked before.
+    deltas = [d["text"] for kind, d in events if kind == "delta"]
+    assert deltas == ["Il ", "est ", "exclu ", "[1]"]
     assert (copy.text, copy.covered, copy.reused) == (first.text, True, True)
     assert [
         (c.article, c.position, c.label, c.quote) for c in copy.citations.all()

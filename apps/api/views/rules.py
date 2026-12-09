@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from apps.chat.models import MessageCitation
 from apps.chat.throttles import SearchRateThrottle
 from apps.rules.models import Interpretation, RuleArticle, RuleVersion
-from apps.rules.tree import included_points, whole_text
+from apps.rules.tree import included_points, reader, whole_text
 from apps.search.search import search
 
 
@@ -152,13 +152,16 @@ class ArticleView(generics.RetrieveAPIView[RuleArticle]):
         interpreted = cited.exclude(interpretation=None).values(
             "interpretation__article"
         )
-        # And the rule a cited point is now included in (CitationSerializer.link).
-        versions = RuleArticle.objects.filter(
+        mine = RuleArticle.objects.filter(
             Q(pk__in=articles) | Q(pk__in=interpreted)
-        ).values("version")
+        ).select_related("parent__parent__parent")
+        # And the rule a cited point is now included in (CitationSerializer.link),
+        # nothing else of that version.
+        shown = {pk for a in mine for pk in (a.pk, reader(a).pk)}
         return (
             RuleArticle.objects.filter(
-                Q(version__active=True) | Q(version__in=versions)
+                Q(version__active=True)
+                | Q(pk__in=shown, version__state=RuleVersion.READY)
             )
             .select_related("version__source")
             .prefetch_related("interpretations")

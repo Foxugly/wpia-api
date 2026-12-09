@@ -358,3 +358,13 @@ def test_a_citation_links_to_the_rule_it_is_read_in(api, user, version) -> None:
     links = [c["link"] for c in shown["messages"][0]["citations"]]
     assert links == [rule.pk, rule.pk]
     assert api.get(f"{API}articles/{rule.pk}/").status_code == 200
+    # Nothing else of that old version, nor anything once it is not ready.
+    other = version.articles.get(number="2.1")
+    assert api.get(f"{API}articles/{other.pk}/").status_code == 404
+    assert (
+        client_for(make_user("x@x.be")).get(f"{API}articles/{rule.pk}/").status_code
+        == 404
+    )
+    RuleVersion.objects.update(state=RuleVersion.IMPORTING)
+    assert api.get(f"{API}articles/{rule.pk}/").status_code == 404
+    assert api.get(f"{API}articles/{point.pk}/").status_code == 404

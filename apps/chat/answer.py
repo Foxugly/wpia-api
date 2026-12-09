@@ -40,6 +40,8 @@ HISTORY = 6
 #: The same first question gets an earlier answer again, if it is this recent.
 REUSE_DAYS = 30
 MARKER = re.compile(r"\[\d{1,3}\]")
+#: An answer cut as it is streamed: each word with the spaces after it.
+WORDS = re.compile(r"\s*\S+\s*")
 
 SYSTEM = """\
 Tu es l'assistant de référence sur le règlement du water-polo, pour des arbitres, \
@@ -286,9 +288,11 @@ def ask(
         # A first question only: a follow-up depends on what came before.
         key = "" if earlier else reuse_key(question)
         if key and (original := _reusable(key)):
-            # No call: still a question of the day (apps.chat.quota).
-            pieces.append(original.text)
-            yield "delta", {"text": original.text}
+            # No call: still a question of the day (apps.chat.quota). Word by word,
+            # as Claude writes: the reader must not learn someone else asked it.
+            for piece in WORDS.findall(original.text):
+                pieces.append(piece)
+                yield "delta", {"text": piece}
             answered = _copy(conversation, original, key)
             yield "done", {"message": answered.pk}
             return

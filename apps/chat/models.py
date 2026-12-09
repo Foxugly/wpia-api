@@ -39,6 +39,8 @@ class Message(models.Model):
     reuse_key = models.CharField(max_length=64, blank=True, db_index=True)
     #: A copy of an earlier answer: Claude was not asked.
     reused = models.BooleanField(default=False)
+    #: Answers only: the superadmin dealt with it in « Questions à traiter ».
+    handled = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
