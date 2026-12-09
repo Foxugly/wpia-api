@@ -70,9 +70,9 @@ def test_app_units_do_not_require_env_fetch(unit):
     assert "EnvironmentFile=/run/wpia/.env" in lines
 
 
-def test_gunicorn_keeps_db_connections():
+def test_gunicorn_spares_the_shared_db_connections():
     text = _read(SYSTEMD / "wpia-gunicorn.service")
-    assert 'Environment="DB_CONN_MAX_AGE=60"' in _directives(text)
+    assert 'Environment="DB_CONN_MAX_AGE=0"' in _directives(text)
 
 
 def test_no_celery_unit():
@@ -99,6 +99,7 @@ def test_gunicorn_binds_8016_on_localhost():
     assert "--workers 2" in exec_start and "--timeout 60" in exec_start
     # An answer holds its thread while it streams.
     assert "--threads 16" in exec_start
+    assert "--graceful-timeout 100" in exec_start and "TimeoutStopSec=110" in lines
 
 
 @pytest.mark.parametrize("unit", APP_UNITS)

@@ -19,15 +19,16 @@ WorkingDirectory=/srv/wpia/wpia-api
 # MEDIA_ROOT=/srv/wpia/media comes from SSM with the rest.
 EnvironmentFile=/run/wpia/.env
 Environment="PYTHONUNBUFFERED=1"
-# Persistent connections: gunicorn only (OPERATIONS.md §3.22); one-off commands
-# keep the settings default 0.
-Environment="DB_CONN_MAX_AGE=60"
+# No persistent connections: 32 threads would keep as many of the PostgreSQL
+# connections the whole box shares.
+Environment="DB_CONN_MAX_AGE=0"
 # `python -m gunicorn`, not .venv/bin/gunicorn: each deploy builds .venv.new and
 # renames it to .venv, and console-script shebangs keep the old path.
 # No Celery: mails and embeddings run on background threads of the worker.
-# Threads: an answer streams for up to 90 s and holds one; the gthread worker
+# Threads: an answer streams for minutes at most (ANSWER_MAX_SECONDS) and holds one; the gthread worker
 # keeps its heartbeat meanwhile, so --timeout does not cut the stream.
-ExecStart=/srv/wpia/wpia-api/.venv/bin/python -m gunicorn --no-control-socket --workers 2 --threads 16 --timeout 60 \
+# A restart lets the running answers finish (--graceful-timeout).
+ExecStart=/srv/wpia/wpia-api/.venv/bin/python -m gunicorn --no-control-socket --workers 2 --threads 16 --timeout 60 --graceful-timeout 100 \
     --bind 127.0.0.1:8016 \
     config.wsgi:application
 # Hardening (OPERATIONS.md §3.22). Never ProtectSystem=strict on an app unit.
@@ -44,6 +45,7 @@ MemoryMax=768M
 Restart=always
 RestartSec=5
 KillMode=mixed
+TimeoutStopSec=110
 StandardOutput=journal
 StandardError=journal
 

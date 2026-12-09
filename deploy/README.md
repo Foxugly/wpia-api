@@ -170,7 +170,7 @@ always fails the check; site key without secret → the widget shows but nothing
 `/wpia-frontend/prod/`: `API_BASE_URL=https://wpia-api.foxugly.com`,
 `TURNSTILE_SITE_KEY`, `SENTRY_ENV=production`, `SENTRY_DSN` (optional, project
 `wpia-frontend`), all String (public, served in `index.html`).
-**Do not set** `SENTRY_RELEASE` (the `RELEASE` file carries it) nor `DB_CONN_MAX_AGE` (60 is in
+**Do not set** `SENTRY_RELEASE` (the `RELEASE` file carries it) nor `DB_CONN_MAX_AGE` (0 is in
 the gunicorn unit only).
 
 ### 5. Sentry (Renaud, org owner)
