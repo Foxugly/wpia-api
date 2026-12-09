@@ -62,12 +62,12 @@ l'essentiel.
 Event = tuple[str, dict[str, Any]]
 
 
-def _find(question: str, previous: str, user: Any) -> list[Hit]:
-    hits = search(question, user=user)
+def _find(question: str, previous: str, user: Any, asked: Message) -> list[Hit]:
+    hits = search(question, user=user, asked=asked)
     if previous:
         # « et pour le gardien ? » only makes sense after the question before it.
         both = f"{question}\n{previous}"
-        hits = hits[:5] + search(both, limit=5, user=user)
+        hits = hits[:5] + search(both, limit=5, user=user, asked=asked)
     return hits
 
 
@@ -140,12 +140,15 @@ def _write(
     question: str,
     user: Any,
     citations: _Citations,
+    asked: Message,
 ) -> Iterator[str]:
     """The answer, piece by piece, with a [n] after each cited sentence."""
     content = [*map(_document, read), {"type": "text", "text": question}]
     messages = [*_history(earlier), {"role": "user", "content": content}]
     _release_connection()
-    for event in stream(system=SYSTEM, messages=messages, user=user, kind="ask"):
+    for event in stream(
+        system=SYSTEM, messages=messages, user=user, kind="ask", asked=asked
+    ):
         if event.type == "text":
             yield event.text
         elif event.type == "content_block_stop" and event.content_block.type == "text":
@@ -185,10 +188,10 @@ def ask(
     pieces: list[str] = []
     try:
         yield "start", {"conversation": conversation.pk}
-        read = passages(_find(question, previous, user))
+        read = passages(_find(question, previous, user, asked))
         citations = _Citations(read)
         source = (
-            _write(read, earlier, question, user, citations)
+            _write(read, earlier, question, user, citations, asked)
             if read
             else [NOT_COVERED.get(user.ui_language, NOT_COVERED["fr"])]
         )

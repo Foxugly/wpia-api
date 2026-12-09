@@ -29,7 +29,7 @@ class FakeEmbedder:
     def __init__(self) -> None:
         self.texts: list[str] = []
 
-    def __call__(self, texts: list[str], input_type: str, user: Any = None) -> Any:
+    def __call__(self, texts: list[str], input_type: str, **_kw: Any) -> Any:
         assert input_type == "document"
         self.texts += texts
         return [[float(len(t)), *[0.5] * (EMBEDDING_DIMENSIONS - 1)] for t in texts]

@@ -462,6 +462,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/Source'
           description: ''
+  /api/v1/admin/usage/:
+    get:
+      operationId: admin_usage_retrieve
+      parameters:
+      - in: query
+        name: days
+        schema:
+          type: integer
+        description: 1 to 366, 30
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageStats'
+          description: ''
+  /api/v1/admin/usage/questions/:
+    get:
+      operationId: admin_usage_questions_list
+      description: The questions asked, newest first, with what answering each one
+        cost.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedQuestionCostList'
+          description: ''
   /api/v1/admin/users/:
     get:
       operationId: admin_users_list
@@ -1986,6 +2035,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Interpretation'
+    PaginatedQuestionCostList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionCost'
     PatchedAccountPatch:
       type: object
       properties:
@@ -2220,6 +2292,48 @@ components:
           format: uri
       required:
       - file
+    QuestionCost:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        email:
+          type: string
+          format: email
+          nullable: true
+        text:
+          type: string
+        calls:
+          type: integer
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cache_read_tokens:
+          type: integer
+        cache_write_tokens:
+          type: integer
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
+          nullable: true
+      required:
+      - cache_read_tokens
+      - cache_write_tokens
+      - calls
+      - cost
+      - created_at
+      - email
+      - id
+      - input_tokens
+      - output_tokens
+      - text
     RefreshRequest:
       type: object
       properties:
@@ -2443,6 +2557,125 @@ components:
       - remaining
       - resets_at
       - used
+    UsageAccount:
+      type: object
+      properties:
+        questions:
+          type: integer
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cache_read_tokens:
+          type: integer
+        cache_write_tokens:
+          type: integer
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
+          nullable: true
+        email:
+          type: string
+          format: email
+          nullable: true
+      required:
+      - cache_read_tokens
+      - cache_write_tokens
+      - cost
+      - email
+      - input_tokens
+      - output_tokens
+      - questions
+    UsageDay:
+      type: object
+      properties:
+        questions:
+          type: integer
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cache_read_tokens:
+          type: integer
+        cache_write_tokens:
+          type: integer
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
+          nullable: true
+        day:
+          type: string
+          format: date
+      required:
+      - cache_read_tokens
+      - cache_write_tokens
+      - cost
+      - day
+      - input_tokens
+      - output_tokens
+      - questions
+    UsageModel:
+      type: object
+      properties:
+        questions:
+          type: integer
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cache_read_tokens:
+          type: integer
+        cache_write_tokens:
+          type: integer
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
+          nullable: true
+        kind:
+          type: string
+        model:
+          type: string
+        calls:
+          type: integer
+      required:
+      - cache_read_tokens
+      - cache_write_tokens
+      - calls
+      - cost
+      - input_tokens
+      - kind
+      - model
+      - output_tokens
+      - questions
+    UsageStats:
+      type: object
+      properties:
+        since:
+          type: string
+          format: date
+        totals:
+          $ref: '#/components/schemas/_Sums'
+        by_day:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageDay'
+        by_user:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageAccount'
+        by_model:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageModel'
+      required:
+      - by_day
+      - by_model
+      - by_user
+      - since
+      - totals
     User:
       type: object
       properties:
@@ -2499,6 +2732,31 @@ components:
       - file
       - language
       - source
+    _Sums:
+      type: object
+      properties:
+        questions:
+          type: integer
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cache_read_tokens:
+          type: integer
+        cache_write_tokens:
+          type: integer
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
+          nullable: true
+      required:
+      - cache_read_tokens
+      - cache_write_tokens
+      - cost
+      - input_tokens
+      - output_tokens
+      - questions
   securitySchemes:
     jwtAuth:
       type: http

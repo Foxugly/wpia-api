@@ -125,11 +125,15 @@ def _by_words(
 
 
 def _by_meaning(
-    question: str, terms: list[str], versions: list[RuleVersion], user: Any
+    question: str,
+    terms: list[str],
+    versions: list[RuleVersion],
+    user: Any,
+    asked: Any = None,
 ) -> list[int]:
     text = "\n".join([question, *terms])[:MAX_QUESTION]
     try:
-        vector = embed([text], "query", user=user)[0]
+        vector = embed([text], "query", user=user, asked=asked)[0]
     except ServiceError as exc:
         # The two other rankings still answer.
         LOGGER.warning("Search without embeddings: %s", exc.code)
@@ -169,8 +173,14 @@ def _by_number(question: str, versions: list[RuleVersion]) -> list[int]:
 
 
 def search(
-    question: str, *, limit: int = 8, user: Any = None, meaning: bool = True
+    question: str,
+    *,
+    limit: int = 8,
+    user: Any = None,
+    meaning: bool = True,
+    asked: Any = None,
 ) -> list[Hit]:
+    """`asked`: the chat Message this search serves (its cost goes to it)."""
     question = question.replace("\x00", " ")[:MAX_QUESTION].strip()
     if not re.search(r"\w", question):
         return []
@@ -181,7 +191,7 @@ def search(
     rankings = [
         _by_number(question, versions),
         _by_words(question, terms, versions),
-        _by_meaning(question, terms, versions, user) if meaning else [],
+        _by_meaning(question, terms, versions, user, asked) if meaning else [],
     ]
     chunks = (
         Chunk.objects.filter(pk__in={pk for ranking in rankings for pk in ranking})
