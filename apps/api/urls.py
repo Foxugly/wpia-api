@@ -3,6 +3,7 @@ from django.urls import path
 from apps.api.views import (
     admin_articles,
     admin_questions,
+    admin_replay,
     admin_rules,
     admin_usage,
     admin_users,
@@ -27,6 +28,9 @@ urlpatterns = [
     path("admin/usage/", admin_usage.UsageStatsView.as_view()),
     path("admin/usage/questions/", admin_usage.QuestionCostListView.as_view()),
     path("admin/articles/<int:pk>/", admin_articles.ArticleIncludedView.as_view()),
+    path("admin/replay/", admin_replay.ReplayView.as_view()),
+    path("admin/eval-cases/", admin_replay.EvalCaseListView.as_view()),
+    path("admin/eval-cases/<int:pk>/", admin_replay.EvalCaseDetailView.as_view()),
     path("admin/sources/", admin_rules.SourceListView.as_view()),
     path("admin/sources/<int:pk>/", admin_rules.SourceDetailView.as_view()),
     path("admin/versions/", admin_rules.VersionListView.as_view()),

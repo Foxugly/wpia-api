@@ -34,6 +34,76 @@ paths:
               schema:
                 $ref: '#/components/schemas/ArticleDetail'
           description: ''
+  /api/v1/admin/eval-cases/:
+    get:
+      operationId: admin_eval_cases_list
+      description: The questions added to the search regression set (`run_eval --from-db`).
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedEvalCaseList'
+          description: ''
+    post:
+      operationId: admin_eval_cases_create
+      description: The questions added to the search regression set (`run_eval --from-db`).
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvalCase'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EvalCase'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EvalCase'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvalCase'
+          description: ''
+  /api/v1/admin/eval-cases/{id}/:
+    delete:
+      operationId: admin_eval_cases_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/admin/feedback/:
     get:
       operationId: admin_feedback_list
@@ -793,6 +863,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QuestionGap'
+          description: ''
+  /api/v1/admin/replay/:
+    post:
+      operationId: admin_replay
+      description: The question of this answer asked again, as a real answer is made
+        (search, the rules in force and their interpretations, the same prompt), but
+        never reusing a stored answer, saving nothing and using no one's quota; billed
+        as `replay`. Waits for the whole answer. question_gone, ai_unavailable, ai_refused,
+        ai_bad_output, ai_not_configured.
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplayRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReplayRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReplayRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Replay'
           description: ''
   /api/v1/admin/sources/:
     get:
@@ -2460,6 +2560,42 @@ components:
       required:
       - code
       - detail
+    EvalCase:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        question:
+          type: string
+        language:
+          type: string
+          maxLength: 2
+        articles:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              maxLength: 40
+        message:
+          type: integer
+          nullable: true
+        created_by:
+          type: string
+          format: email
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - articles
+      - created_at
+      - created_by
+      - id
+      - question
     Feedback:
       type: object
       properties:
@@ -2891,6 +3027,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Conversation'
+    PaginatedEvalCaseList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvalCase'
     PaginatedInterpretationList:
       type: object
       required:
@@ -3434,6 +3593,49 @@ components:
           default: fr
       required:
       - email
+    Replay:
+      type: object
+      properties:
+        question:
+          type: string
+        previous_text:
+          type: string
+        previous_citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
+        text:
+          type: string
+        covered:
+          type: boolean
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
+        expected:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+      required:
+      - citations
+      - covered
+      - expected
+      - previous_citations
+      - previous_text
+      - question
+      - text
+    ReplayRequest:
+      type: object
+      description: |-
+        One answer: a « Questions à traiter » row (`question`, the answer's id)
+        or a report (`feedback`).
+      properties:
+        question:
+          type: integer
+        feedback:
+          type: integer
     Revision:
       type: object
       properties:

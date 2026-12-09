@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import SearchVectorField
@@ -81,3 +82,37 @@ class GlossaryTerm(models.Model):
 
     def __str__(self) -> str:
         return self.term_fr
+
+
+class EvalCase(models.Model):
+    """A question of the search regression set added from the administration
+    (« Ajouter au jeu de test »): `run_eval --from-db` reads them with the file."""
+
+    question = models.TextField()
+    #: As in eval/questions.yaml: fr, nl, en…; empty: unknown.
+    language = models.CharField(max_length=2, blank=True)
+    #: Source slug (or « * »: any) > the article numbers a good answer needs; {}:
+    #: out of scope.
+    articles = models.JSONField(default=dict, blank=True)
+    #: The answer it was added from, if any.
+    message = models.ForeignKey(
+        "chat.Message",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.question[:60]

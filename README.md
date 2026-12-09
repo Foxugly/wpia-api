@@ -74,6 +74,11 @@ et le nombre de passages lus. `--raw-search` mesure la recherche seule (k résul
 
     manage.py run_eval tests/fixtures/questions-fictif.yaml --rules tests/fixtures/extrait-fictif.md
     manage.py run_eval --min-recall 0.8      # eval/questions.yaml, règlements en vigueur
+    manage.py run_eval --from-db             # + les questions ajoutées depuis l'administration
+
+« Ajouter au jeu de test » (administration, après « Rejouer la question ») enregistre la
+question et ses articles attendus en base (`EvalCase`), jamais dans ce dépôt : `--from-db`
+les ajoute à celles du fichier.
 
 La CI ne la lance pas sur les vrais règlements (pas de texte dans le dépôt, Voyage payant :
 une quarantaine de requêtes, quelques centimes). **Sur le serveur**, après un import ou une
