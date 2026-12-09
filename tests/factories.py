@@ -28,3 +28,12 @@ def client_for(user: Any, *, mfa: bool = True) -> Any:
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
     return client
+
+
+def make_note(*articles: Any, **fields: Any) -> Any:
+    """An interpretation about these articles (not indexed for the search)."""
+    from apps.rules.models import Interpretation
+
+    note = Interpretation.objects.create(version_id=articles[0].version_id, **fields)
+    note.articles.set(articles)
+    return note

@@ -10,9 +10,9 @@ from pgvector.django import CosineDistance
 
 from apps.ai.models import AIUsage
 from apps.chat.models import Conversation, Feedback, Message, MessageCitation
-from apps.rules.models import Interpretation, RuleArticle, RuleSource, RuleVersion
+from apps.rules.models import RuleArticle, RuleSource, RuleVersion
 from apps.search.models import EMBEDDING_DIMENSIONS, Chunk, GlossaryTerm
-from tests.factories import make_user
+from tests.factories import make_note, make_user
 
 pytestmark = pytest.mark.django_db
 
@@ -71,7 +71,7 @@ def test_article_number_is_unique_in_a_version_only() -> None:
 
 def test_chunk_belongs_to_exactly_one_text() -> None:
     article = _article(_version())
-    note = Interpretation.objects.create(article=article, title="n", text="t")
+    note = make_note(article, title="n", text="t")
     _refused(Chunk.objects.create, text="x", text_hash="h")
     _refused(
         Chunk.objects.create,

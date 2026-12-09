@@ -251,3 +251,26 @@ def test_with_embeddings_the_distances_and_a_threshold_are_reported(
     assert "| expected articles | 1 | 1.000 |" in report
     assert "| closest, out of scope | 1 | 1.000 |" in report
     assert "Suggested: 1.01 (keeps 1/1 expected articles" in report
+
+
+def test_the_articles_read_as_an_answer_reads_them(version, questions) -> None:
+    from apps.rules.services import activate, import_rules
+    from tests.test_answer import RULES
+
+    frbn = RuleSource.objects.create(slug="frbn", name="FRBN", priority=200)
+    activate(
+        import_rules(
+            frbn, edition="2031", language="fr", data=RULES.encode(), name="f.md"
+        ).version
+    )
+    file = questions("- {question: article 2.1, articles: {frbn: ['2.1']}}\n")
+    # The search alone gives World Aquatics' 2.1 first (priority), alone at k=1...
+    raw = run(file, "--k", "1", "--raw-search")
+    assert "Mode: raw search" in raw
+    assert "missed frbn 2.1" in raw
+    # ...but an answer reads the FRBN's 2.1 with it (counterparts).
+    report = run(file, "--k", "1")
+    assert "Mode: as an answer" in report
+    assert "frbn 2.1 at rank 2" in report
+    assert "Passages read: 2.0 on average, 2 at most" in report
+    assert run(file, "--k", "1", "--as-answer") == report

@@ -18,6 +18,7 @@ from apps.rules.models import Interpretation, RuleArticle, RuleSource, RuleVersi
 from apps.rules.services import activate, import_rules
 from apps.search import embeddings
 from apps.search.models import EMBEDDING_DIMENSIONS, Chunk
+from tests.factories import make_note
 
 EXTRACT = Path(__file__).parent / "fixtures" / "extrait-fictif.md"
 DATA = EXTRACT.read_bytes()
@@ -208,7 +209,7 @@ def test_a_corrected_file_keeps_the_articles_and_their_interpretations(
 ) -> None:
     _rules(source, "# 1 FIELD\n\n1.1 It is wett.\n\n1.2 Old.\n\n1.2.1 Child.\n")
     article = RuleArticle.objects.get(number="1.1")
-    note = Interpretation.objects.create(article=article, title="Case", text="Wet.")
+    note = make_note(article, title="Case", text="Wet.")
     _rules(source, "# 1 FIELD\n\n1.1 It is wet.\n\n1.3 New.\n")
     article.refresh_from_db()
     assert article.text == "It is wet."
@@ -220,7 +221,7 @@ def test_a_corrected_file_keeps_the_articles_and_their_interpretations(
 def test_a_file_that_would_lose_an_interpretation_is_refused(source, fake) -> None:
     _rules(source, "# 1 FIELD\n\n1.1 Wet.\n\n1.2 Deep.\n")
     article = RuleArticle.objects.get(number="1.2")
-    Interpretation.objects.create(article=article, title="Case", text="Deep.")
+    make_note(article, title="Case", text="Deep.")
     with pytest.raises(ServiceError) as err:
         _rules(source, "# 1 FIELD\n\n1.1 Wet.\n")
     assert err.value.code == "interpretations_lost"

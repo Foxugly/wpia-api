@@ -2008,6 +2008,7 @@ components:
           readOnly: true
         article:
           type: integer
+          description: The article; an interpretation's first one.
           readOnly: true
         number:
           type: string
@@ -2030,12 +2031,19 @@ components:
         id:
           type: integer
           readOnly: true
-        article:
-          type: integer
-        article_number:
-          type: string
+        articles:
+          type: array
+          items:
+            type: integer
+        article_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterpretationArticle'
           readOnly: true
         version:
+          type: integer
+          readOnly: true
+        version_label:
           type: string
           readOnly: true
         title:
@@ -2051,12 +2059,29 @@ components:
           format: date
           nullable: true
       required:
-      - article
-      - article_number
+      - article_links
+      - articles
       - id
       - text
       - title
       - version
+      - version_label
+    InterpretationArticle:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - number
+      - title
     InterpretationOut:
       type: object
       properties:
@@ -2438,12 +2463,19 @@ components:
         id:
           type: integer
           readOnly: true
-        article:
-          type: integer
-        article_number:
-          type: string
+        articles:
+          type: array
+          items:
+            type: integer
+        article_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterpretationArticle'
           readOnly: true
         version:
+          type: integer
+          readOnly: true
+        version_label:
           type: string
           readOnly: true
         title:

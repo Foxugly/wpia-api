@@ -112,21 +112,34 @@ class RuleArticle(models.Model):
 
 
 class Interpretation(models.Model):
-    """An official interpretation or a worked case about an article."""
+    """An official interpretation or a worked case about one or several articles,
+    all of the same version (`apps.rules.services.save_interpretation`)."""
 
-    article = models.ForeignKey(
-        RuleArticle, on_delete=models.CASCADE, related_name="interpretations"
+    #: The version of all its articles: deleted with it.
+    version = models.ForeignKey(
+        RuleVersion, on_delete=models.CASCADE, related_name="interpretations"
     )
+    #: Rules, never an included point (it stands for its rule).
+    articles = models.ManyToManyField(RuleArticle, related_name="interpretations")
     title = models.CharField(max_length=200)
     text = models.TextField()
     origin = models.CharField(max_length=200, blank=True)
     date = models.DateField(null=True, blank=True)
 
     class Meta:
-        ordering = ["article", "-date", "pk"]
+        ordering = ["version", "-date", "pk"]
 
     def __str__(self) -> str:
         return self.title
+
+    def ordered_articles(self) -> list[RuleArticle]:
+        """Its articles in the rulebook's order (from the prefetch cache if any)."""
+        return sorted(self.articles.all(), key=lambda a: (a.position, a.pk))
+
+    @property
+    def first_article(self) -> RuleArticle | None:
+        """The one it is shown under when one is needed (a citation's link)."""
+        return next(iter(self.ordered_articles()), None)
 
 
 class EmbeddingJob(models.Model):

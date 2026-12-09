@@ -58,11 +58,20 @@ class Hit:
     interpretation: Interpretation | None = None
 
     @property
+    def articles(self) -> list[RuleArticle]:
+        """The article, or those the interpretation is about (rulebook order)."""
+        if self.article:
+            return [self.article]
+        return self.interpretation.ordered_articles() if self.interpretation else []
+
+    @property
     def number(self) -> str:
-        article = self.article or (
-            self.interpretation.article if self.interpretation else None
-        )
-        return article.number if article else ""
+        """The article's number; an interpretation's first article's."""
+        return next((a.number for a in self.articles), "")
+
+    @property
+    def numbers(self) -> list[str]:
+        return [a.number for a in self.articles]
 
 
 def _fold(text: str) -> str:
@@ -102,12 +111,11 @@ def query_text(question: str, terms: list[str]) -> str:
 
 def _chunks(versions: list[RuleVersion]) -> QuerySet[Chunk]:
     return Chunk.objects.filter(
-        Q(article__version__in=versions)
-        | Q(interpretation__article__version__in=versions)
+        Q(article__version__in=versions) | Q(interpretation__version__in=versions)
     ).annotate(
         priority=Coalesce(
             "article__version__source__priority",
-            "interpretation__article__version__source__priority",
+            "interpretation__version__source__priority",
         )
     )
 
@@ -204,10 +212,7 @@ def counterparts(hits: list[Hit], top: int = COUNTERPARTS) -> list[Hit]:
     versions = searched_versions()
     if len({v.source_id for v in versions}) < 2:
         return hits
-    present = {
-        (h.article or h.interpretation.article).pk  # type: ignore[union-attr]
-        for h in hits
-    }
+    present = {a.pk for h in hits for a in h.articles}
     out: list[Hit] = []
     for rank, hit in enumerate(hits):
         out.append(hit)
@@ -250,9 +255,8 @@ def search(
     ]
     chunks = (
         Chunk.objects.filter(pk__in={pk for ranking in rankings for pk in ranking})
-        .select_related(
-            "article__version__source", "interpretation__article__version__source"
-        )
+        .select_related("article__version__source", "interpretation__version__source")
+        .prefetch_related("interpretation__articles")
         .defer("embedding", "search")
         .in_bulk()
     )
@@ -270,7 +274,7 @@ def search(
                 continue
             seen.add(key)
             if key not in hits:
-                version = (chunk.article or owner.article).version
+                version = owner.version
                 hits[key] = Hit(version, 0.0, chunk.article, chunk.interpretation)
             hits[key].score += 1 / (RRF_K + len(seen))
     ordered = sorted(

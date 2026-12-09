@@ -25,5 +25,5 @@ class RuleArticleAdmin(admin.ModelAdmin):
 
 @admin.register(Interpretation)
 class InterpretationAdmin(admin.ModelAdmin):
-    list_display = ["title", "article", "origin", "date"]
-    raw_id_fields = ["article"]
+    list_display = ["title", "version", "origin", "date"]
+    raw_id_fields = ["version", "articles"]

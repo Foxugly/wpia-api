@@ -22,6 +22,7 @@ from apps.rules.models import (
     LANGUAGES,
     EmbeddingJob,
     Interpretation,
+    RuleArticle,
     RuleSource,
     RuleVersion,
 )
@@ -34,6 +35,7 @@ from apps.rules.services import (
     mark_stale,
     not_embedded,
     parse,
+    save_interpretation,
     start_embedding,
 )
 from apps.search.models import GlossaryTerm
@@ -274,32 +276,64 @@ class VersionEmbedView(SuperadminView):
         return Response(_out(pk), status=status.HTTP_202_ACCEPTED)
 
 
+class InterpretationArticleSerializer(serializers.ModelSerializer[RuleArticle]):
+    class Meta:
+        model = RuleArticle
+        fields = ["id", "number", "title"]
+        read_only_fields = fields
+
+
 class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
-    article_number = serializers.CharField(source="article.number", read_only=True)
-    version = serializers.CharField(source="article.version", read_only=True)
+    #: The articles it is about, all of one version (an included point stands
+    #: for its rule): `interpretation_without_article`,
+    #: `interpretation_versions_mixed` otherwise.
+    articles = serializers.PrimaryKeyRelatedField(
+        many=True, queryset=RuleArticle.objects.all()
+    )
+    #: Its articles, in the rulebook's order.
+    article_links = serializers.SerializerMethodField()
+    version_label = serializers.CharField(source="version", read_only=True)
 
     class Meta:
         model = Interpretation
         fields = [
             "id",
-            "article",
-            "article_number",
+            "articles",
+            "article_links",
             "version",
+            "version_label",
             "title",
             "text",
             "origin",
             "date",
         ]
+        read_only_fields = ["version"]
+
+    @extend_schema_field(InterpretationArticleSerializer(many=True))
+    def get_article_links(self, note: Interpretation) -> list[dict[str, Any]]:
+        articles = note.ordered_articles()
+        return list(InterpretationArticleSerializer(articles, many=True).data)
+
+    def create(self, validated: dict[str, Any]) -> Interpretation:
+        articles = validated.pop("articles")
+        return save_interpretation(Interpretation(**validated), articles)
+
+    def update(self, note: Interpretation, validated: dict[str, Any]) -> Interpretation:
+        articles = validated.pop("articles", None)
+        for name, value in validated.items():
+            setattr(note, name, value)
+        if articles is None:
+            note.save()
+            index_interpretation(note)
+            return note
+        return save_interpretation(note, articles)
 
 
 class InterpretationMixin(SuperadminView):
     serializer_class = InterpretationSerializer
-    queryset = Interpretation.objects.select_related("article__version__source")
-
-    def _save(self, serializer: Any) -> None:
-        index_interpretation(serializer.save())
-
-    perform_create = perform_update = _save
+    queryset = Interpretation.objects.select_related(
+        "version__source"
+    ).prefetch_related("articles")
 
 
 class InterpretationListView(
