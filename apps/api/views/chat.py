@@ -18,6 +18,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.api.views.base import Pages
+from apps.chat import slots
 from apps.chat.answer import ask
 from apps.chat.models import Conversation, Feedback, Message, MessageCitation
 from apps.chat.throttles import AskRateThrottle
@@ -98,6 +99,18 @@ def _frames(conversation: Conversation, question: str) -> Iterator[str]:
         yield f"event: {kind}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
+class _AskResponse(StreamingHttpResponse):
+    """Gives the slot back when closed, even if nothing was ever read."""
+
+    slot = ""
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            slots.release(self.slot)
+
+
 class AskView(APIView):
     throttle_classes = [UserRateThrottle, AskRateThrottle]
 
@@ -116,13 +129,16 @@ class AskView(APIView):
         question = s.validated_data["question"]
         if pk := s.validated_data.get("conversation"):
             conversation = get_object_or_404(_mine(request), pk=pk)
+            slot = slots.take(request.user)
         else:
+            slot = slots.take(request.user)
             conversation = Conversation.objects.create(
                 user=request.user, title=" ".join(question.split())[:200]
             )
-        response = StreamingHttpResponse(
+        response = _AskResponse(
             _frames(conversation, question), content_type="text/event-stream"
         )
+        response.slot = slot
         response["Cache-Control"] = "no-store"
         response["X-Accel-Buffering"] = "no"  # nginx: send each event at once
         return response

@@ -168,7 +168,9 @@ def _by_number(question: str, versions: list[RuleVersion]) -> list[int]:
     return out
 
 
-def search(question: str, *, limit: int = 8, user: Any = None) -> list[Hit]:
+def search(
+    question: str, *, limit: int = 8, user: Any = None, meaning: bool = True
+) -> list[Hit]:
     question = question.replace("\x00", " ")[:MAX_QUESTION].strip()
     if not re.search(r"\w", question):
         return []
@@ -179,7 +181,7 @@ def search(question: str, *, limit: int = 8, user: Any = None) -> list[Hit]:
     rankings = [
         _by_number(question, versions),
         _by_words(question, terms, versions),
-        _by_meaning(question, terms, versions, user),
+        _by_meaning(question, terms, versions, user) if meaning else [],
     ]
     chunks = (
         Chunk.objects.filter(pk__in={pk for ranking in rankings for pk in ranking})

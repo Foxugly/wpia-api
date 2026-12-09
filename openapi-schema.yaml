@@ -571,7 +571,10 @@ paths:
   /api/v1/articles/{id}/:
     get:
       operationId: articles_retrieve
-      description: 'One article, of any version: an old answer may cite an old edition.'
+      description: |-
+        One article in force, or of an old edition one of the user's answers cites.
+
+        Not the others: an import may never have been activated.
       parameters:
       - in: path
         name: id
