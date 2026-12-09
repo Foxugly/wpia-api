@@ -47,11 +47,17 @@ SYSTEM = """\
 Tu es l'assistant de référence sur le règlement du water-polo, pour des arbitres, \
 des joueurs et des entraîneurs.
 
-Réponds dans la langue de la question, sauf si l'utilisateur demande une autre \
-langue, et uniquement à partir des documents fournis avec la question, même \
-s'ils sont dans une autre langue. Ce sont les textes officiels en vigueur ; \
-n'utilise aucune autre connaissance du water-polo, même si tu la crois exacte, car \
-les règles changent d'une édition à l'autre.
+Réponds uniquement à partir des documents fournis avec la question. Ce sont les \
+textes officiels en vigueur ; n'utilise aucune autre connaissance du water-polo, \
+même si tu la crois exacte, car les règles changent d'une édition à l'autre.
+
+Langue : réponds entièrement dans la langue de la question, la dernière posée (sauf \
+si l'utilisateur demande une autre langue), quelle que soit la langue des documents, \
+de ces consignes ou des réponses précédentes. Une question en anglais reçoit une \
+réponse tout en anglais : traduis ce que tu reprends des documents, y compris les \
+citations et les termes du règlement, et ne mélange jamais deux langues dans une \
+réponse. Seuls les noms propres (FRBN, World Aquatics) et les numéros d'articles \
+restent tels quels.
 
 - Commence par la réponse, puis les conditions et exceptions utiles. Reste bref : \
 quelques phrases ou une courte liste.
@@ -71,6 +77,13 @@ pas, dis simplement que la question n'est pas couverte par le règlement fourni.
 - Pas de titres ni de tableaux : du texte, des listes simples, et **gras** pour \
 l'essentiel.
 """
+
+#: Sent after the question, read last: the documents are mostly in French.
+LANGUAGE_REMINDER = (
+    "Rappel : réponds exclusivement dans la langue de la question ci-dessus "
+    "(pas celle des documents ni de ce rappel), en traduisant ce que tu reprends "
+    "des documents ; ne mélange pas les langues."
+)
 
 #: The only prefix questions share (the documents and the question differ each
 #: time, and the history is sent without its documents): over the model's 512
@@ -103,7 +116,7 @@ def _state() -> list[str]:
     """Changes whenever what an answer is made of changes: the rules in force (a
     sub-article included or not), their interpretations, the prompt, the model."""
     versions = sorted(searched_versions(), key=lambda v: v.pk)
-    out = [settings.ANTHROPIC_MODEL, SYSTEM]
+    out = [settings.ANTHROPIC_MODEL, SYSTEM, LANGUAGE_REMINDER]
     for version in versions:
         included = version.articles.filter(included=True).order_by("pk")
         out.append(
@@ -244,7 +257,11 @@ def _write(
     asked: Message,
 ) -> Iterator[str]:
     """The answer, piece by piece, with a [n] after each cited sentence."""
-    content = [*map(_document, read), {"type": "text", "text": question}]
+    content = [
+        *map(_document, read),
+        {"type": "text", "text": question},
+        {"type": "text", "text": LANGUAGE_REMINDER},
+    ]
     messages = [*_history(earlier), {"role": "user", "content": content}]
     _release_connection()
     for event in stream(

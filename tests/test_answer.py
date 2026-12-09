@@ -83,7 +83,14 @@ class FakeClaude:
 
     @property
     def documents(self) -> list[dict[str, Any]]:
-        return self.calls[-1]["messages"][-1]["content"][:-1]
+        content = self.calls[-1]["messages"][-1]["content"]
+        return [block for block in content if block["type"] == "document"]
+
+    @property
+    def question(self) -> str:
+        """The text sent after the documents: the question, then the reminder."""
+        content = self.calls[-1]["messages"][-1]["content"]
+        return "\n".join(b["text"] for b in content if b["type"] == "text")
 
 
 @pytest.fixture(autouse=True)
@@ -242,7 +249,7 @@ def test_a_follow_up_knows_what_came_before(version, conversation, claude) -> No
     sent = claude.calls[-1]["messages"]
     assert [m["role"] for m in sent] == ["user", "assistant", "user"]
     assert (sent[0]["content"], sent[1]["content"]) == ("splashes", "Oui. ")
-    assert sent[2]["content"][-1] == {"type": "text", "text": "et deux fois ?"}
+    assert {"type": "text", "text": "et deux fois ?"} in sent[2]["content"]
     assert "splashes" in claude.documents[0]["source"]["content"][1]["text"]
 
 
@@ -530,3 +537,17 @@ def test_another_rulebook_needs_a_new_answer(version, conversation, claude) -> N
     activate(belgian)
     ask(other_conversation())
     assert len(claude.calls) == 2
+
+
+def test_the_answer_is_in_the_language_of_the_question_only(
+    version, conversation, claude
+) -> None:
+    # Answers came half in French, half in English (French documents, prompt).
+    assert "ne mélange jamais" in answer.SYSTEM
+    assert "traduis" in answer.SYSTEM
+    ask(conversation, "Who splashes?")
+    content = claude.calls[-1]["messages"][-1]["content"]
+    # After the question, last read: the reminder, whatever the documents' language.
+    assert content[-2] == {"type": "text", "text": "Who splashes?"}
+    assert content[-1] == {"type": "text", "text": answer.LANGUAGE_REMINDER}
+    assert [b["type"] for b in content[:-2]] == ["document"] * (len(content) - 2)
