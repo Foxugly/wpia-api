@@ -192,6 +192,10 @@ WPIA_MAIL_ASYNC = _env_bool("WPIA_MAIL_ASYNC", True)
 
 #: Embed an imported rulebook on a background thread.
 WPIA_JOBS_ASYNC = _env_bool("WPIA_JOBS_ASYNC", True)
+#: The superadmin's TOTP second factor. On by default; the owner turned it off
+#: in production until the paid launch (SSM `/wpia/prod/SUPERADMIN_TOTP=false`,
+#: 2026-12-09).
+SUPERADMIN_TOTP = _env_bool("SUPERADMIN_TOTP", True)
 #: A conversation unused for this long is deleted (purge_conversations, GDPR).
 CONVERSATION_DAYS = int(_env("CONVERSATION_DAYS", "180"))
 #: A self-registered account whose mail was never confirmed is deleted after this.

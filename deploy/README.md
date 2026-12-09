@@ -140,6 +140,11 @@ The versions page shows each job (running, done, failed, with its progress); a j
 progress for 20 minutes is shown failed (`embedding_interrupted`) and « Relancer » starts it
 again, computing only the missing embeddings.
 
+**Superadmin TOTP.** `SUPERADMIN_TOTP` (default `true`) asks the superadmin for the TOTP
+second factor. Turned off in production on 2026-12-09 (`/wpia/prod/SUPERADMIN_TOTP=false`,
+owner's decision until the paid launch); to ask for it again, delete the parameter (or set
+`true`) and restart as below. The device already enrolled is kept.
+
 **Secret rotation.** Change the value in SSM (`/wpia/prod/<NAME>`), then:
 
 ```bash
