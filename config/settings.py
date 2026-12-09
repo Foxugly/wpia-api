@@ -295,6 +295,11 @@ SPECTACULAR_SETTINGS = {
     "SERVE_AUTHENTICATION": [
         "rest_framework_simplejwt.authentication.JWTAuthentication"
     ],
+    # Two models have a `state`: stable names for the generated client.
+    "ENUM_NAME_OVERRIDES": {
+        "StateEnum": "apps.rules.models.RuleVersion.STATES",
+        "EmbeddingStateEnum": "apps.rules.models.EmbeddingJob.STATES",
+    },
 }
 
 SIMPLE_JWT = {

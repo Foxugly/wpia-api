@@ -6,23 +6,35 @@ import hashlib
 import logging
 import threading
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from django.conf import settings
 from django.contrib.postgres.search import SearchVector
 from django.core.files.base import ContentFile
 from django.db import connections, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
+from django.utils import timezone
 
 from apps.api.errors import ServiceError
-from apps.rules.models import Interpretation, RuleArticle, RuleSource, RuleVersion
+from apps.rules.models import (
+    EmbeddingJob,
+    Interpretation,
+    RuleArticle,
+    RuleSource,
+    RuleVersion,
+)
 from apps.rules.parser import ParsedRules, ParseError, parse_rules, split_text
 from apps.rules.tree import included_points, reader, whole_text
 from apps.search.embeddings import embed
 from apps.search.models import TEXT_CONFIG, Chunk
 
 LOGGER = logging.getLogger(__name__)
+
+#: A running job silent for this long was killed (a deploy, a restart).
+STALE_AFTER = timedelta(minutes=20)
+#: Passages embedded per step: the progress is saved after each one.
+PROGRESS_BATCH = 64
 
 
 @dataclass
@@ -215,9 +227,73 @@ def not_embedded(version: RuleVersion) -> QuerySet[Chunk]:
     ).exclude(embedding__isnull=False, embedding_model=settings.VOYAGE_MODEL)
 
 
+def mark_stale() -> None:
+    """A running job that made no progress for STALE_AFTER died with its process."""
+    EmbeddingJob.objects.filter(
+        state=EmbeddingJob.RUNNING, heartbeat__lt=timezone.now() - STALE_AFTER
+    ).update(state=EmbeddingJob.FAILED, error="embedding_interrupted")
+
+
+def _claim(version: RuleVersion) -> int:
+    """Start the version's job; its run number. Refused while one is running."""
+    mark_stale()
+    with transaction.atomic():
+        EmbeddingJob.objects.get_or_create(
+            version=version, defaults={"state": EmbeddingJob.DONE}
+        )
+        job = EmbeddingJob.objects.select_for_update().get(version=version)
+        if job.state == EmbeddingJob.RUNNING:
+            raise ServiceError(
+                "embedding_running",
+                "The embeddings of this version are being computed.",
+                409,
+            )
+        job.run += 1
+        job.state = EmbeddingJob.RUNNING
+        job.done = 0
+        job.total = not_embedded(version).count()
+        job.heartbeat = timezone.now()
+        job.error = ""
+        job.save()
+        return job.run
+
+
+def _run(version: RuleVersion, run: int) -> tuple[int, int]:
+    """Embed the missing passages step by step, saving the progress of `run`."""
+    mine = EmbeddingJob.objects.filter(
+        version=version, run=run, state=EmbeddingJob.RUNNING
+    )
+    computed = reused = 0
+    try:
+        while todo := not_embedded(version).order_by("pk")[:PROGRESS_BATCH]:
+            made, kept = _embed_chunks(todo)
+            computed, reused = computed + made, reused + kept
+            left = not_embedded(version).count()
+            if not mine.update(
+                done=F("done") + made + kept,
+                total=F("done") + made + kept + left,
+                heartbeat=timezone.now(),
+            ):
+                return computed, reused  # marked stale and started again
+    except ServiceError as exc:
+        mine.update(state=EmbeddingJob.FAILED, error=exc.code, heartbeat=timezone.now())
+        raise
+    except Exception:
+        mine.update(
+            state=EmbeddingJob.FAILED,
+            error="embedding_failed",
+            heartbeat=timezone.now(),
+        )
+        raise
+    mine.update(state=EmbeddingJob.DONE, heartbeat=timezone.now())
+    return computed, reused
+
+
 def embed_version(version: RuleVersion) -> tuple[int, int]:
-    """Give every chunk its embedding: (computed, reused from the same text)."""
-    return _embed_chunks(not_embedded(version))
+    """Give every chunk its embedding: (computed, reused from the same text).
+
+    Idempotent: only the missing ones. Recorded as the version's EmbeddingJob."""
+    return _run(version, _claim(version))
 
 
 def _embed_chunks(chunks: QuerySet[Chunk]) -> tuple[int, int]:
@@ -307,11 +383,13 @@ def delete_version(version: RuleVersion) -> None:
 def start_embedding(version: RuleVersion) -> None:
     """Compute the missing embeddings on a background thread (no Celery here).
 
-    Interrupted (a deploy), it is simply started again."""
+    Refused (`embedding_running`) while a job runs. Interrupted (a deploy), the
+    job is shown failed after STALE_AFTER and is simply started again."""
+    number = _claim(version)
 
     def job() -> None:
         try:
-            embed_version(version)
+            _run(version, number)
         except ServiceError as exc:
             LOGGER.error("Embedding of version %s failed: %s", version.pk, exc.code)
 
