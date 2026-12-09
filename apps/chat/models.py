@@ -34,6 +34,11 @@ class Message(models.Model):
     text = models.TextField()
     #: Answers only: False = « not covered by the rules provided », or no citation.
     covered = models.BooleanField(null=True, blank=True)
+    #: Answers to a first question: the question and the rules it was answered
+    #: from (apps.chat.answer.reuse_key). The same key may get this answer again.
+    reuse_key = models.CharField(max_length=64, blank=True, db_index=True)
+    #: A copy of an earlier answer: Claude was not asked.
+    reused = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

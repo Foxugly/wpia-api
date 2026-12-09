@@ -60,7 +60,7 @@ def _record(
 
 def stream(
     *,
-    system: str,
+    system: str | list[dict[str, Any]],
     messages: list[dict[str, Any]],
     user: Any,
     kind: str,

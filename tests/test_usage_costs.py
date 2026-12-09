@@ -62,7 +62,8 @@ def test_totals_per_day_per_account_and_per_model() -> None:
     alice, bob = make_user("alice@x.be"), make_user("bob@x.be")
     ask(client_for(alice))
     ask(client_for(alice), "splashes again")
-    ask(client_for(bob))
+    # Not the same first question: it would be answered without Claude.
+    ask(client_for(bob), "bob splashes")
     body = client_for(make_admin()).get(f"{API}admin/usage/?days=7").json()
     assert body["totals"]["questions"] == 3
     assert body["totals"]["input_tokens"] == 300

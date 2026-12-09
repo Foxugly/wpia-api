@@ -43,6 +43,9 @@ ARTICLE_NUMBER = re.compile(
 )
 APPENDIX_NUMBER = re.compile(r"\b(?:annexe?|appendix|bijlage) {0,2}(\d{1,2})\b")
 NOTE_NUMBER = re.compile(r"\b(frbn|kbzb) {0,2}(\d{1,3})\b")
+APPENDIX_WORD = re.compile(r"^(?:annexe?|appendix|bijlage) ", re.IGNORECASE)
+#: The best hits whose article is also read in the other rulebooks.
+COUNTERPARTS = 3
 
 
 @dataclass
@@ -173,6 +176,45 @@ def _by_number(question: str, versions: list[RuleVersion]) -> list[int]:
             .order_by("article__version__source__priority", "pk")
             .values_list("pk", flat=True)
         )
+    return out
+
+
+def _spellings(number: str) -> list[str]:
+    """« Annexe 3, 1.2 » is « Appendix 3, 1.2 » in English, « Bijlage 3, 1.2 » in
+    Dutch."""
+    if not (match := APPENDIX_WORD.match(number)):
+        return [number]
+    rest = number[match.end() :]
+    return [f"{word} {rest}" for word in ("Annexe", "Annex", "Appendix", "Bijlage")]
+
+
+def counterparts(hits: list[Hit], top: int = COUNTERPARTS) -> list[Hit]:
+    """`hits`, each of the `top` first followed by the article that bears its
+    number in the other rulebooks searched: FRBN 21.3 and World Aquatics 21.3.
+
+    The rulebooks share their numbering, but a question in French mostly finds
+    the French text: without this, the answer could not say where they differ."""
+    versions = searched_versions()
+    if len({v.source_id for v in versions}) < 2:
+        return hits
+    present = {
+        (h.article or h.interpretation.article).pk  # type: ignore[union-attr]
+        for h in hits
+    }
+    out: list[Hit] = []
+    for rank, hit in enumerate(hits):
+        out.append(hit)
+        if rank >= top or not hit.number:
+            continue
+        others = [v for v in versions if v.source_id != hit.version.source_id]
+        found = RuleArticle.objects.filter(
+            version__in=others, number__in=_spellings(hit.number)
+        ).order_by("version__source__priority", "pk")
+        for article in found:
+            if article.pk not in present:
+                present.add(article.pk)
+                version = next(v for v in others if v.pk == article.version_id)
+                out.append(Hit(version, hit.score, article))
     return out
 
 

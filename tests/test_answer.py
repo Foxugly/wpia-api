@@ -324,3 +324,213 @@ def test_the_database_connection_is_not_held_while_claude_writes(
     )
     ask(conversation)
     assert closed == [0]  # once, before the call
+
+
+# Several rulebooks: Belgium (FRBN, in French) and international (World Aquatics).
+
+BELGIAN = """# 1 LE TERRAIN
+
+1.1 Les poteaux de but doivent etre blancs.
+
+# 2 LES FAUTES
+
+2.1 Le joueur qui eclabousse est exclu pendant 10 secondes.
+
+2.2 Le joueur qui donne un coup de pied est expulse.
+"""
+
+
+@pytest.fixture
+def belgian(version):
+    source = RuleSource.objects.create(slug="frbn", name="FRBN", priority=10)
+    out = import_rules(
+        source, edition="2030", language="fr", data=BELGIAN.encode(), name="b.md"
+    ).version
+    activate(out)
+    return out
+
+
+def test_the_same_article_is_read_in_each_rulebook(
+    version, belgian, conversation, claude
+) -> None:
+    # French words: only the Belgian text matches them.
+    ask(conversation, "eclabousse")
+    read = {
+        (d["title"], b["text"].split("\n")[0])
+        for d in claude.documents
+        for b in d["source"]["content"]
+    }
+    assert ("FRBN 2030", "2.1") in read
+    assert ("World Aquatics 2030", "2.1") in read
+
+
+def test_the_same_article_is_not_read_twice(version, belgian) -> None:
+    from apps.search.search import counterparts
+
+    fr = belgian.articles.get(number="2.1")
+    en = version.articles.get(number="2.1")
+    hits = [Hit(belgian, 1, fr), Hit(version, 0.5, en)]
+    assert counterparts(hits) == hits
+
+
+def test_an_appendix_has_its_counterpart_whatever_its_name(version, belgian) -> None:
+    from apps.rules.models import RuleArticle
+    from apps.search.search import counterparts
+
+    fr = RuleArticle.objects.create(
+        version=belgian, number="Annexe 3, 1.2", position=90, text="a"
+    )
+    en = RuleArticle.objects.create(
+        version=version, number="Appendix 3, 1.2", position=90, text="b"
+    )
+    assert [h.article for h in counterparts([Hit(belgian, 1, fr)])] == [fr, en]
+
+
+def test_the_counterparts_are_only_for_the_best_hits(version, belgian) -> None:
+    from apps.search.search import counterparts
+
+    fr = {a.number: a for a in belgian.articles.all()}
+    hits = [Hit(belgian, 1, fr[n]) for n in ("1", "1.1", "2")]
+    assert len(counterparts(hits, top=1)) == 4
+
+
+def test_the_answer_says_where_the_rulebooks_differ(
+    version, conversation, claude
+) -> None:
+    ask(conversation)
+    system = claude.calls[-1]["system"]
+    text = system[0]["text"]
+    assert "En Belgique (FRBN)" in text and "au niveau international" in text
+    assert "ne mentionne pas World Aquatics" in text
+
+
+# Cost.
+
+
+def test_the_system_prompt_is_cached(version, conversation, claude) -> None:
+    ask(conversation)
+    [system] = claude.calls[-1]["system"]
+    assert system["cache_control"] == {"type": "ephemeral"}
+    # The documents and the question change every time: never cached.
+    assert "cache_control" not in str(claude.calls[-1]["messages"])
+
+
+def other_conversation() -> Conversation:
+    return Conversation.objects.create(
+        user=make_user(f"{Conversation.objects.count()}@x.be")
+    )
+
+
+def test_the_same_first_question_reuses_the_answer(
+    version, conversation, claude
+) -> None:
+    claude.script = [("Il est exclu", [cite(0, 1)])]
+    ask(conversation, "Splashes?")
+    first = answered(conversation)
+    second = other_conversation()
+    events = ask(second, "  splashes  ")
+    assert len(claude.calls) == 1
+    copy = answered(second)
+    assert events[1:] == [
+        ("delta", {"text": first.text}),
+        ("done", {"message": copy.pk}),
+    ]
+    assert (copy.text, copy.covered, copy.reused) == (first.text, True, True)
+    assert [
+        (c.article, c.position, c.label, c.quote) for c in copy.citations.all()
+    ] == [(c.article, c.position, c.label, c.quote) for c in first.citations.all()]
+    # The question is kept, and nothing was billed for the copy.
+    assert [m.role for m in second.messages.all()] == ["user", "assistant"]
+    assert AIUsage.objects.count() == 1
+
+
+def test_a_copy_is_never_copied(version, conversation, claude) -> None:
+    ask(conversation)
+    ask(other_conversation())
+    Message.objects.filter(reused=False, role="assistant").delete()
+    ask(other_conversation())
+    assert len(claude.calls) == 2
+
+
+@pytest.mark.parametrize("question", ["splashes", "Splashes!", "SPLASHES ?"])
+def test_case_spaces_and_punctuation_do_not_matter(question) -> None:
+    assert answer._normalise(question) == "splashes"
+
+
+def test_a_different_question_is_answered(version, conversation, claude) -> None:
+    ask(conversation, "splashes")
+    ask(other_conversation(), "splashes twice")
+    assert len(claude.calls) == 2
+
+
+def test_a_follow_up_is_always_answered(version, conversation, claude) -> None:
+    ask(conversation)
+    ask(conversation, "kicks")
+    later = other_conversation()
+    ask(later, "kicks")
+    assert len(claude.calls) == 3  # « kicks » first came as a follow-up
+
+
+def test_a_reported_answer_is_not_reused(version, conversation, claude) -> None:
+    from apps.chat.models import Feedback
+
+    ask(conversation)
+    copy = other_conversation()
+    ask(copy)
+    Feedback.objects.create(message=answered(copy))  # on a copy: on the answer
+    ask(other_conversation())
+    assert len(claude.calls) == 2
+
+
+def test_an_old_answer_is_not_reused(version, conversation, claude) -> None:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    ask(conversation)
+    old = timezone.now() - timedelta(days=answer.REUSE_DAYS, hours=1)
+    Message.objects.update(created_at=old)
+    ask(other_conversation())
+    assert len(claude.calls) == 2
+
+
+def test_an_answer_that_cites_nothing_is_not_reused(
+    version, conversation, claude
+) -> None:
+    claude.script = [("Je pense que oui.", [])]
+    ask(conversation)
+    ask(other_conversation())
+    assert len(claude.calls) == 2
+
+
+def test_new_rules_or_interpretations_need_a_new_answer(
+    version, conversation, claude
+) -> None:
+    from apps.rules.services import set_included
+
+    ask(conversation)
+    note = Interpretation.objects.create(
+        article=version.articles.get(number="2.1"), title="Case 7", text="Twice."
+    )
+    ask(other_conversation())
+    note.text = "Three times."
+    note.save()
+    ask(other_conversation())
+    set_included(version.articles.get(number="1.1.1"), True)
+    ask(other_conversation())
+    version.save()  # imported again, activated again
+    ask(other_conversation())
+    assert len(claude.calls) == 5
+    ask(other_conversation())
+    assert len(claude.calls) == 5
+
+
+def test_another_rulebook_needs_a_new_answer(version, conversation, claude) -> None:
+    ask(conversation)
+    source = RuleSource.objects.create(slug="frbn", name="FRBN", priority=10)
+    belgian = import_rules(
+        source, edition="1", language="fr", data=RULES.encode(), name="b.md"
+    ).version
+    activate(belgian)
+    ask(other_conversation())
+    assert len(claude.calls) == 2

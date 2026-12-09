@@ -152,9 +152,13 @@ class ArticleView(generics.RetrieveAPIView[RuleArticle]):
         interpreted = cited.exclude(interpretation=None).values(
             "interpretation__article"
         )
+        # And the rule a cited point is now included in (CitationSerializer.link).
+        versions = RuleArticle.objects.filter(
+            Q(pk__in=articles) | Q(pk__in=interpreted)
+        ).values("version")
         return (
             RuleArticle.objects.filter(
-                Q(version__active=True) | Q(pk__in=articles) | Q(pk__in=interpreted)
+                Q(version__active=True) | Q(version__in=versions)
             )
             .select_related("version__source")
             .prefetch_related("interpretations")
