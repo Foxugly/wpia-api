@@ -135,6 +135,11 @@ The superadmin enrols TOTP at the first sign-in, then in the SPA (« Administrat
 sources, imports the rulebooks (**Markdown, not PDF**: struck text is lost in a PDF), checks the
 preview, waits for the embeddings, activates them, and invites the users.
 
+Embeddings are computed on a thread of gunicorn: a deploy or restart kills a running job.
+The versions page shows each job (running, done, failed, with its progress); a job with no
+progress for 20 minutes is shown failed (`embedding_interrupted`) and « Relancer » starts it
+again, computing only the missing embeddings.
+
 **Secret rotation.** Change the value in SSM (`/wpia/prod/<NAME>`), then:
 
 ```bash

@@ -166,8 +166,9 @@ le déploiement. Pour revenir en arrière, on annule le commit sur `main` (voir 
    - vérifie l'aperçu (nombre d'articles, sections), lance l'indexation, attends qu'elle
      soit complète, puis active la version.
 4. **Toi** : pose quelques questions dont tu connais la réponse, et vérifie les citations.
-5. **Facultatif (Claude)** : `run_eval` sur le serveur, pour régler le seuil de recherche
-   `SEARCH_MAX_DISTANCE` à partir de `eval/questions.yaml`.
+5. **Facultatif (Claude)** : `run_eval` sur le serveur (README, « Évaluer la recherche »),
+   pour vérifier la recherche et régler le seuil `SEARCH_MAX_DISTANCE` à partir de
+   `eval/questions.yaml`.
 6. **Toi** : dans « Formules », vérifie les limites (Gratuit 5, Starter 10, Pro 50, Ultimate
    illimité par jour). Les visiteurs s'inscrivent seuls (formule par défaut) ; tu changes la
    formule d'un compte dans « Utilisateurs », avec une date de fin facultative. Tu peux aussi

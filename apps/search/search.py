@@ -92,6 +92,11 @@ def searched_versions() -> list[RuleVersion]:
     return list(chosen.values())
 
 
+def query_text(question: str, terms: list[str]) -> str:
+    """What is embedded to search by meaning (`terms`: from the glossary)."""
+    return "\n".join([question, *terms])[:MAX_QUESTION]
+
+
 def _chunks(versions: list[RuleVersion]) -> QuerySet[Chunk]:
     return Chunk.objects.filter(
         Q(article__version__in=versions)
@@ -131,14 +136,16 @@ def _by_meaning(
     versions: list[RuleVersion],
     user: Any,
     asked: Any = None,
+    vector: list[float] | None = None,
 ) -> list[int]:
-    text = "\n".join([question, *terms])[:MAX_QUESTION]
-    try:
-        vector = embed([text], "query", user=user, asked=asked)[0]
-    except ServiceError as exc:
-        # The two other rankings still answer.
-        LOGGER.warning("Search without embeddings: %s", exc.code)
-        return []
+    if vector is None:
+        text = query_text(question, terms)
+        try:
+            vector = embed([text], "query", user=user, asked=asked)[0]
+        except ServiceError as exc:
+            # The two other rankings still answer.
+            LOGGER.warning("Search without embeddings: %s", exc.code)
+            return []
     return list(
         _chunks(versions)
         .filter(embedding_model=settings.VOYAGE_MODEL)
@@ -183,8 +190,10 @@ def search(
     user: Any = None,
     meaning: bool = True,
     asked: Any = None,
+    vector: list[float] | None = None,
 ) -> list[Hit]:
-    """`asked`: the chat Message this search serves (its cost goes to it)."""
+    """`asked`: the chat Message this search serves (its cost goes to it);
+    `vector`: the embedding of `query_text`, if already computed."""
     question = question.replace("\x00", " ")[:MAX_QUESTION].strip()
     if not re.search(r"\w", question):
         return []
@@ -195,7 +204,7 @@ def search(
     rankings = [
         _by_number(question, versions),
         _by_words(question, terms, versions),
-        _by_meaning(question, terms, versions, user, asked) if meaning else [],
+        _by_meaning(question, terms, versions, user, asked, vector) if meaning else [],
     ]
     chunks = (
         Chunk.objects.filter(pk__in={pk for ranking in rankings for pk in ranking})
