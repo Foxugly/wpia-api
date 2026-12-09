@@ -343,6 +343,16 @@ def save_interpretation(
 
     An included point is read within its rule (apps.rules.tree): it stands for
     that rule, as in the article tree the superadmin picks from."""
+    with transaction.atomic():
+        store_interpretation(interpretation, articles)
+    index_interpretation(interpretation)
+    return interpretation
+
+
+def store_interpretation(
+    interpretation: Interpretation, articles: list[RuleArticle]
+) -> Interpretation:
+    """Save it about these articles, without indexing it (`save_interpretation`)."""
     rules = list({a.pk: a for a in (reader(a) for a in articles)}.values())
     if not rules:
         raise ServiceError(
@@ -354,11 +364,9 @@ def save_interpretation(
             "interpretation_versions_mixed",
             "All the articles of an interpretation must be in the same version.",
         )
-    with transaction.atomic():
-        interpretation.version_id = rules[0].version_id
-        interpretation.save()
-        interpretation.articles.set(rules)
-    index_interpretation(interpretation)
+    interpretation.version_id = rules[0].version_id
+    interpretation.save()
+    interpretation.articles.set(rules)
     return interpretation
 
 

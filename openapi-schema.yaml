@@ -214,6 +214,13 @@ paths:
         description: Nombre de résultats à retourner par page.
         schema:
           type: integer
+      - in: query
+        name: state
+        schema:
+          type: string
+          enum:
+          - to_carry
+        description: 'to_carry: those of a replaced edition, not yet done'
       tags:
       - admin
       security:
@@ -227,6 +234,14 @@ paths:
           description: ''
     post:
       operationId: admin_interpretations_create
+      parameters:
+      - in: query
+        name: state
+        schema:
+          type: string
+          enum:
+          - to_carry
+        description: 'to_carry: those of a replaced edition, not yet done'
       tags:
       - admin
       requestBody:
@@ -315,6 +330,96 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/admin/interpretations/{id}/archive/:
+    post:
+      operationId: admin_interpretations_archive
+      description: Done without a copy. 409 interpretation_not_to_carry.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+  /api/v1/admin/interpretations/{id}/carry/:
+    get:
+      operationId: admin_interpretations_carry_proposal
+      description: The articles of the edition in force with the same numbers, old
+        and new texts side by side. 409 interpretation_not_to_carry.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarryProposal'
+          description: ''
+    post:
+      operationId: admin_interpretations_carry
+      description: Copy it to the edition in force, about the articles chosen; the
+        old one stays on its edition, `carried`. 409 interpretation_not_to_carry.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Carry'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Carry'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Carry'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interpretation'
+          description: ''
+  /api/v1/admin/interpretations/summary/:
+    get:
+      operationId: admin_interpretations_summary
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterpretationSummary'
+          description: ''
   /api/v1/admin/plans/:
     get:
       operationId: admin_plans_list
@@ -1780,6 +1885,90 @@ components:
           nullable: true
       required:
       - question
+    Carry:
+      type: object
+      description: 'The copy: articles of the edition in force (`carry_wrong_version`).'
+      properties:
+        articles:
+          type: array
+          items:
+            type: integer
+        title:
+          type: string
+          maxLength: 200
+        text:
+          type: string
+        origin:
+          type: string
+          maxLength: 200
+        date:
+          type: string
+          format: date
+          nullable: true
+      required:
+      - articles
+      - text
+      - title
+    CarryArticle:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - number
+      - text
+      - title
+    CarryPair:
+      type: object
+      properties:
+        number:
+          type: string
+        old:
+          $ref: '#/components/schemas/CarryArticle'
+        new:
+          allOf:
+          - $ref: '#/components/schemas/CarryArticle'
+          nullable: true
+        changed:
+          type: boolean
+      required:
+      - changed
+      - new
+      - number
+      - old
+    CarryProposal:
+      type: object
+      properties:
+        target:
+          $ref: '#/components/schemas/CarryTarget'
+        articles:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarryPair'
+      required:
+      - articles
+      - target
+    CarryTarget:
+      type: object
+      properties:
+        id:
+          type: integer
+        label:
+          type: string
+      required:
+      - id
+      - label
     Citation:
       type: object
       properties:
@@ -2058,10 +2247,20 @@ components:
           type: string
           format: date
           nullable: true
+        state:
+          allOf:
+          - $ref: '#/components/schemas/InterpretationStateEnum'
+          readOnly: true
+        carried_to:
+          type: integer
+          readOnly: true
+          nullable: true
       required:
       - article_links
       - articles
+      - carried_to
       - id
+      - state
       - text
       - title
       - version
@@ -2108,6 +2307,25 @@ components:
       - origin
       - text
       - title
+    InterpretationStateEnum:
+      enum:
+      - current
+      - to_carry
+      - carried
+      - archived
+      type: string
+      description: |-
+        * `current` - current
+        * `to_carry` - to_carry
+        * `carried` - carried
+        * `archived` - archived
+    InterpretationSummary:
+      type: object
+      properties:
+        to_carry:
+          type: integer
+      required:
+      - to_carry
     Invite:
       type: object
       properties:
@@ -2489,6 +2707,14 @@ components:
         date:
           type: string
           format: date
+          nullable: true
+        state:
+          allOf:
+          - $ref: '#/components/schemas/InterpretationStateEnum'
+          readOnly: true
+        carried_to:
+          type: integer
+          readOnly: true
           nullable: true
     PatchedPlan:
       type: object

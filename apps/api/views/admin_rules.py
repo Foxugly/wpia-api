@@ -7,7 +7,8 @@ from typing import Any
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import extend_schema, extend_schema_field
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_field
 from rest_framework import generics, serializers, status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.request import Request
@@ -18,6 +19,7 @@ from apps.api.errors import ServiceError
 from apps.api.views.base import Pages
 from apps.api.views.cited import PREFETCH, CitedSerializer
 from apps.chat.models import Feedback, Message
+from apps.rules import carry
 from apps.rules.models import (
     LANGUAGES,
     EmbeddingJob,
@@ -293,6 +295,9 @@ class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
     #: Its articles, in the rulebook's order.
     article_links = serializers.SerializerMethodField()
     version_label = serializers.CharField(source="version", read_only=True)
+    #: `to_carry`: its edition was replaced (another one of its source and
+    #: language is active); `carried` (to `carried_to`) or `archived` once done.
+    state = serializers.SerializerMethodField()
 
     class Meta:
         model = Interpretation
@@ -306,8 +311,14 @@ class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
             "text",
             "origin",
             "date",
+            "state",
+            "carried_to",
         ]
-        read_only_fields = ["version"]
+        read_only_fields = ["version", "carried_to"]
+
+    @extend_schema_field(serializers.ChoiceField(choices=carry.STATES))
+    def get_state(self, note: Interpretation) -> str:
+        return carry.state(note)
 
     @extend_schema_field(InterpretationArticleSerializer(many=True))
     def get_article_links(self, note: Interpretation) -> list[dict[str, Any]]:
@@ -329,17 +340,144 @@ class InterpretationSerializer(serializers.ModelSerializer[Interpretation]):
         return save_interpretation(note, articles)
 
 
+def _notes() -> QuerySet[Interpretation]:
+    return carry.with_replaced(
+        Interpretation.objects.select_related("version__source").prefetch_related(
+            "articles"
+        )
+    )
+
+
 class InterpretationMixin(SuperadminView):
     serializer_class = InterpretationSerializer
-    queryset = Interpretation.objects.select_related(
-        "version__source"
-    ).prefetch_related("articles")
+
+    def get_queryset(self) -> QuerySet[Interpretation]:
+        return _notes()
 
 
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            "state",
+            OpenApiTypes.STR,
+            enum=[carry.TO_CARRY],
+            description="to_carry: those of a replaced edition, not yet done",
+        )
+    ]
+)
 class InterpretationListView(
     InterpretationMixin, generics.ListCreateAPIView[Interpretation]
 ):
     pagination_class = Pages
+
+    def get_queryset(self) -> QuerySet[Interpretation]:
+        out = _notes()
+        state = self.request.query_params.get("state")
+        if state == carry.TO_CARRY:
+            out = carry.to_carry(out)
+        elif state:
+            raise ServiceError("invalid_filter", "state: to_carry.")
+        return out
+
+
+class InterpretationSummarySerializer(serializers.Serializer[Any]):
+    #: Interpretations of a replaced edition, neither carried over nor archived.
+    to_carry = serializers.IntegerField()
+
+
+class InterpretationSummaryView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_summary",
+        responses=InterpretationSummarySerializer,
+    )
+    def get(self, request: Request) -> Response:
+        count = carry.to_carry(Interpretation.objects.all()).count()
+        return Response({"to_carry": count})
+
+
+class CarryArticleSerializer(serializers.ModelSerializer[RuleArticle]):
+    #: Its whole text (with its included points).
+    text = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = RuleArticle
+        fields = ["id", "number", "title", "text"]
+        read_only_fields = fields
+
+
+class CarryPairSerializer(serializers.Serializer[Any]):
+    number = serializers.CharField()
+    old = CarryArticleSerializer()
+    #: The article of that number in the edition in force; null: missing there.
+    new = CarryArticleSerializer(allow_null=True)
+    #: The text or title differs, or the article is missing.
+    changed = serializers.BooleanField()
+
+
+class CarryTargetSerializer(serializers.Serializer[Any]):
+    id = serializers.IntegerField(source="pk")
+    label = serializers.CharField(source="__str__")
+
+
+class CarryProposalSerializer(serializers.Serializer[Any]):
+    target = CarryTargetSerializer()
+    articles = CarryPairSerializer(many=True)
+
+
+class CarrySerializer(serializers.Serializer[dict[str, Any]]):
+    """The copy: articles of the edition in force (`carry_wrong_version`)."""
+
+    articles = serializers.PrimaryKeyRelatedField(
+        many=True, queryset=RuleArticle.objects.all()
+    )
+    title = serializers.CharField(max_length=200)
+    text = serializers.CharField()
+    origin = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    date = serializers.DateField(required=False, allow_null=True)
+
+
+class InterpretationCarryView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_carry_proposal",
+        description=(
+            "The articles of the edition in force with the same numbers, old and "
+            "new texts side by side. 409 interpretation_not_to_carry."
+        ),
+        responses=CarryProposalSerializer,
+    )
+    def get(self, request: Request, pk: int) -> Response:
+        note = get_object_or_404(Interpretation, pk=pk)
+        return Response(CarryProposalSerializer(carry.proposal(note)).data)
+
+    @extend_schema(
+        operation_id="admin_interpretations_carry",
+        description=(
+            "Copy it to the edition in force, about the articles chosen; the old "
+            "one stays on its edition, `carried`. 409 interpretation_not_to_carry."
+        ),
+        request=CarrySerializer,
+        responses={201: InterpretationSerializer},
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        note = get_object_or_404(Interpretation, pk=pk)
+        s = CarrySerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        fields = dict(s.validated_data)
+        copy = carry.carry(note, fields.pop("articles"), fields)
+        out = InterpretationSerializer(_notes().get(pk=copy.pk)).data
+        return Response(out, status=status.HTTP_201_CREATED)
+
+
+class InterpretationArchiveView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_archive",
+        description="Done without a copy. 409 interpretation_not_to_carry.",
+        request=None,
+        responses=InterpretationSerializer,
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        note = carry.archive(get_object_or_404(Interpretation, pk=pk))
+        return Response(InterpretationSerializer(_notes().get(pk=note.pk)).data)
 
 
 class InterpretationDetailView(
