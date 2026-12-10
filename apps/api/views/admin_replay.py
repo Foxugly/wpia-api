@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.ai.models import AIUsage
 from apps.api.access import SuperadminView
+from apps.api.errors import ServiceError
+from apps.api.views.admin_questions import QuestionGapSerializer, _gaps
 from apps.api.views.admin_rules import DraftRequestSerializer
+from apps.api.views.admin_usage import _money
 from apps.api.views.base import Pages
 from apps.api.views.cited import CitedSerializer
 from apps.chat.models import Feedback, Message
-from apps.chat.replay import replay
+from apps.chat.replay import KIND, related, replay
+from apps.rules.models import Interpretation
 from apps.search.models import EvalCase
 
 #: The longest source slug (RuleSource.slug) and article number.
@@ -122,3 +129,87 @@ class EvalCaseListView(SuperadminView, generics.ListCreateAPIView[EvalCase]):
 class EvalCaseDetailView(SuperadminView, generics.DestroyAPIView[EvalCase]):
     serializer_class = EvalCaseSerializer
     queryset = EvalCase.objects.all()
+
+
+#: The last replays (or answers) whose cost estimates the next one.
+COST_SAMPLE = 20
+
+
+def _unit_cost() -> Decimal | None:
+    """What one replay should cost: the average of the last ones priced, or of
+    the last answers when nothing was replayed yet; None when nothing is known."""
+    for kind in (KIND, "ask"):
+        costs = list(
+            AIUsage.objects.filter(kind=kind, cost__isnull=False)
+            .order_by("-at", "-pk")
+            .values_list("cost", flat=True)[:COST_SAMPLE]
+        )
+        if costs:
+            return sum(costs, Decimal(0)) / len(costs)
+    return None
+
+
+class RelatedQuestionSerializer(QuestionGapSerializer):
+    #: The answer the interpretation was drafted from (listed even handled).
+    drafted_from = serializers.SerializerMethodField()
+
+    class Meta(QuestionGapSerializer.Meta):
+        fields = [*QuestionGapSerializer.Meta.fields, "drafted_from"]
+
+    def get_drafted_from(self, message: Message) -> bool:
+        return message.pk in self.context["drafted"]
+
+
+class RelatedReplaysSerializer(serializers.Serializer[Any]):
+    count = serializers.IntegerField()
+    #: USD, the average of the last replays; null when unknown.
+    unit_cost = _money()
+    estimated_cost = _money()
+    questions = RelatedQuestionSerializer(many=True)
+
+
+class InterpretationReplaysView(SuperadminView):
+    @extend_schema(
+        operation_id="admin_interpretations_replays",
+        description=(
+            "The flagged answers (not covered or reported) this validated "
+            "interpretation answers, newest first: the open ones citing one of "
+            "its rules (any edition or language of its source, or a point "
+            "included in it), it or one of its translations, and the ones it "
+            "was drafted from, even handled. Each is to replay with "
+            "`admin/replay/`, one after the other; the cost is estimated from "
+            "the last replays. 409 interpretation_not_validated."
+        ),
+        responses=RelatedReplaysSerializer,
+    )
+    def get(self, request: Request, pk: int) -> Response:
+        note = get_object_or_404(
+            Interpretation.objects.select_related("version").prefetch_related(
+                "articles"
+            ),
+            pk=pk,
+        )
+        if note.status != Interpretation.VALIDATED:
+            raise ServiceError(
+                "interpretation_not_validated",
+                "Only a validated interpretation is read by the answers.",
+                409,
+            )
+        cited, drafted = related(note)
+        rows = list(
+            _gaps()
+            .filter(
+                Q(pk__in=cited, is_handled=False) | Q(pk__in=drafted),
+            )
+            .order_by("-pk")
+        )
+        unit = _unit_cost()
+        out = {
+            "count": len(rows),
+            "unit_cost": unit,
+            "estimated_cost": None if unit is None else unit * len(rows),
+            "questions": rows,
+        }
+        return Response(
+            RelatedReplaysSerializer(out, context={"drafted": drafted}).data
+        )
