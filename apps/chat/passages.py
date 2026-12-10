@@ -41,13 +41,8 @@ class Block:
 
     @property
     def label(self) -> str:
-        number = self.article.number
-        if number[:1].isdigit():
-            number = f"article {number}"
-        label = f"{edition(self.article.version)}, {number}"
-        if self.interpretation:
-            label += f" ({self.interpretation.title})"
-        return label[:400]
+        title = self.interpretation.title if self.interpretation else None
+        return label(self.article.version, self.article.number, title)
 
 
 @dataclass
@@ -60,6 +55,21 @@ class Passage:
 
 def edition(version: RuleVersion) -> str:
     return f"{version.source.name} {version.edition}"
+
+
+def label(version: RuleVersion, number: str, title: str | None = None) -> str:
+    """« World Aquatics 2030, article 2.1 »; a number that starts with the
+    source's name (a national rule « XYZB 1 ») says it once: « XYZB 1 (2031) »."""
+    name = version.source.name
+    if number.startswith(f"{name} "):
+        out = f"{number} ({version.edition})"
+    else:
+        if number[:1].isdigit():
+            number = f"article {number}"
+        out = f"{edition(version)}, {number}"
+    if title:
+        out += f" ({title})"
+    return out[:400]
 
 
 class _Tree:
