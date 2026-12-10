@@ -274,3 +274,48 @@ def test_the_articles_read_as_an_answer_reads_them(version, questions) -> None:
     assert "frbn 2.1 at rank 2" in report
     assert "Passages read: 2.0 on average, 2 at most" in report
     assert run(file, "--k", "1", "--as-answer") == report
+
+
+def test_the_variant_is_reported(version, questions) -> None:
+    report = run(questions("- {question: article 2.1, articles: ['2.1']}\n"))
+    assert "- Variant: fused order, French first" in report
+
+
+def test_rerank_is_measured_on_demand(version, questions, settings, monkeypatch):
+    calls = []
+
+    def rerank(query, documents, **_kw):
+        calls.append(query)
+        return list(reversed(range(len(documents))))
+
+    monkeypatch.setattr("apps.search.search.rerank", rerank)
+    file = questions("- {question: the goal posts, articles: ['1.1']}\n")
+    settings.VOYAGE_API_KEY = "k"
+    run(file)
+    assert calls == []
+    report = run(file, "--rerank")
+    assert calls == ["the goal posts"]
+    assert "- Variant: reranked, French first" in report
+
+
+def test_each_question_in_its_language_on_demand(version, questions) -> None:
+    from apps.rules.services import activate, import_rules
+    from tests.test_answer import RULES
+
+    frbn = RuleSource.objects.create(slug="frbn", name="FRBN", priority=200)
+    for language in ("fr", "nl"):
+        activate(
+            import_rules(
+                frbn,
+                edition="2031",
+                language=language,
+                data=RULES.encode(),
+                name=f"{language}.md",
+            ).version
+        )
+    file = questions(
+        "- {question: article 2.1, language: nl, articles: {frbn: ['2.1']}}\n"
+    )
+    report = run(file, "--reader-language")
+    assert "- Variant: fused order, each question's language" in report
+    assert "frbn 2.1 at rank" in report and "missed" not in report
