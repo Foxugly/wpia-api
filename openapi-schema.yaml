@@ -816,7 +816,9 @@ paths:
   /api/v1/admin/questions/:
     get:
       operationId: admin_questions_list
-      description: The answers not covered or reported, newest first.
+      description: |-
+        The answers not covered, reported or naming unread articles, newest
+        first.
       parameters:
       - in: query
         name: days
@@ -844,6 +846,7 @@ paths:
         schema:
           type: string
           enum:
+          - citation_unread
           - feedback
           - not_covered
       tags:
@@ -3347,6 +3350,11 @@ components:
           type: string
           nullable: true
           readOnly: true
+        unread_citations:
+          type: array
+          items:
+            type: string
+          readOnly: true
         handled:
           type: boolean
         citations:
@@ -3569,6 +3577,11 @@ components:
           type: string
           nullable: true
           readOnly: true
+        unread_citations:
+          type: array
+          items:
+            type: string
+          readOnly: true
         handled:
           type: boolean
         citations:
@@ -3587,14 +3600,17 @@ components:
       - question
       - question_id
       - reasons
+      - unread_citations
     ReasonsEnum:
       enum:
       - not_covered
       - feedback
+      - citation_unread
       type: string
       description: |-
         * `not_covered` - not_covered
         * `feedback` - feedback
+        * `citation_unread` - citation_unread
     RefreshRequest:
       type: object
       properties:

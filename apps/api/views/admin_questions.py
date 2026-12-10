@@ -1,7 +1,9 @@
 """Superadmin: « Questions à traiter », the answers that showed a gap in the rules.
 
-An answer is listed when it is not covered (`Message.covered` False) or reported
-(`Feedback`). A row is the answer; its question is the user message before it."""
+An answer is listed when it is not covered (`Message.covered` False), reported
+(`Feedback`) or names articles it was not given (`Message.unread_citations`, by
+program: not a report, its reader sees nothing).
+A row is the answer; its question is the user message before it."""
 
 from __future__ import annotations
 
@@ -30,7 +32,10 @@ from apps.chat.models import Feedback, Message
 
 NOT_COVERED = "not_covered"
 FEEDBACK = "feedback"
-REASONS = [NOT_COVERED, FEEDBACK]
+CITATION_UNREAD = "citation_unread"
+REASONS = [NOT_COVERED, FEEDBACK, CITATION_UNREAD]
+#: Some article named was not read.
+UNREAD = ~Q(unread_citations=[])
 BOOLEANS = {"true": True, "false": False}
 
 
@@ -42,7 +47,7 @@ def _gaps() -> QuerySet[Message]:
     ).order_by("-pk")
     return (
         Message.objects.filter(role=Message.ASSISTANT)
-        .filter(Q(covered=False) | Q(feedback__isnull=False))
+        .filter(Q(covered=False) | Q(feedback__isnull=False) | UNREAD)
         .annotate(
             question_id=Subquery(asked.values("pk")[:1]),
             question=Subquery(asked.values("text")[:1]),
@@ -75,6 +80,10 @@ class QuestionGapSerializer(serializers.ModelSerializer[Message]):
     reasons = serializers.SerializerMethodField()
     #: The reporter's comment; null when the answer was not reported.
     comment = serializers.SerializerMethodField()
+    #: The article numbers named but not read (reason `citation_unread`).
+    unread_citations = serializers.ListField(
+        child=serializers.CharField(), read_only=True
+    )
     handled = serializers.BooleanField(source="is_handled")
     citations = CitedSerializer(many=True, read_only=True)
 
@@ -89,6 +98,7 @@ class QuestionGapSerializer(serializers.ModelSerializer[Message]):
             "answer",
             "reasons",
             "comment",
+            "unread_citations",
             "handled",
             "citations",
         ]
@@ -101,6 +111,8 @@ class QuestionGapSerializer(serializers.ModelSerializer[Message]):
         out = [NOT_COVERED] if message.covered is False else []
         if _feedback(message) is not None:
             out.append(FEEDBACK)
+        if message.unread_citations:
+            out.append(CITATION_UNREAD)
         return out
 
     @extend_schema_field(serializers.CharField(allow_null=True))
@@ -134,7 +146,8 @@ def _flag(params: Any, name: Literal["handled"]) -> bool | None:
     ]
 )
 class QuestionGapListView(SuperadminView, generics.ListAPIView[Message]):
-    """The answers not covered or reported, newest first."""
+    """The answers not covered, reported or naming unread articles, newest
+    first."""
 
     serializer_class = QuestionGapSerializer
     pagination_class = Pages
@@ -147,8 +160,13 @@ class QuestionGapListView(SuperadminView, generics.ListAPIView[Message]):
                 out = out.filter(covered=False)
             elif reason == FEEDBACK:
                 out = out.filter(feedback__isnull=False)
+            elif reason == CITATION_UNREAD:
+                out = out.filter(UNREAD)
             else:
-                raise ServiceError("invalid_filter", "reason: not_covered or feedback.")
+                raise ServiceError(
+                    "invalid_filter",
+                    "reason: not_covered, feedback or citation_unread.",
+                )
         handled = _flag(params, "handled")
         if handled is not None:
             out = out.filter(is_handled=handled)

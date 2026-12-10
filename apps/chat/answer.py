@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from apps.ai.client import stream
 from apps.api.errors import ServiceError
-from apps.chat import quota
+from apps.chat import citecheck, quota
 from apps.chat.models import Conversation, Message, MessageCitation
 from apps.chat.passages import Block, Passage, passages
 from apps.rules.models import Interpretation
@@ -284,7 +284,11 @@ def _write(
 
 
 def _save(
-    conversation: Conversation, text: str, citations: _Citations, key: str
+    conversation: Conversation,
+    text: str,
+    citations: _Citations,
+    key: str,
+    unread: list[str],
 ) -> Message:
     with transaction.atomic():
         message = Message.objects.create(
@@ -293,6 +297,7 @@ def _save(
             text=text,
             covered=bool(citations.found),
             reuse_key=key,
+            unread_citations=unread,
         )
         citations.save(message)
         conversation.save(update_fields=["updated_at"])
@@ -341,7 +346,9 @@ def ask(
         text = "".join(pieces).strip()
         if not text:
             raise ServiceError("ai_bad_output", "The AI returned nothing.", 502)
-        answered = _save(conversation, text, citations, key)
+        # The whole answer was shown: checked by program, never failing.
+        unread = citecheck.check(text, read) if read else []
+        answered = _save(conversation, text, citations, key, unread)
         yield "done", {"message": answered.pk}
     except ServiceError as exc:
         if day and not pieces:

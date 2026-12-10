@@ -115,3 +115,20 @@ def test_the_period_filter(admin, rows) -> None:
     Message.objects.filter(pk=rows["gap"].pk).update(created_at=old)
     assert _questions(admin, days=30) == ["both?", "wrong?"]
     assert _questions(admin) == ["both?", "wrong?", "gap?"]
+
+
+def test_an_answer_citing_unread_articles_is_listed(admin, rows) -> None:
+    flagged = rows["fine"]
+    Message.objects.filter(pk=flagged.pk).update(unread_citations=["21.3", "Annex 3"])
+    [row] = [r for r in admin.get(API).json()["results"] if r["id"] == flagged.pk]
+    assert row["reasons"] == ["citation_unread"]
+    assert row["unread_citations"] == ["21.3", "Annex 3"]
+    assert row["comment"] is None
+    assert _questions(admin, reason="citation_unread") == ["fine?"]
+    gap = admin.get(API, {"reason": "not_covered"}).json()["results"][-1]
+    assert gap["unread_citations"] == []
+    # Not a reader's report: the reader sees nothing.
+    assert not Feedback.objects.filter(message=flagged).exists()
+    response = admin.patch(f"{API}{flagged.pk}/", {"handled": True}, format="json")
+    assert response.status_code == 200
+    assert _questions(admin, handled="true") == ["fine?"]

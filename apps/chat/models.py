@@ -41,6 +41,9 @@ class Message(models.Model):
     reused = models.BooleanField(default=False)
     #: Answers only: the superadmin dealt with it in « Questions à traiter ».
     handled = models.BooleanField(default=False)
+    #: Answers only: article numbers it names that were not among the texts it
+    #: was given (apps.chat.citecheck); listed in « Questions à traiter ».
+    unread_citations = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
