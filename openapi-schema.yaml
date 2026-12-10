@@ -3668,6 +3668,11 @@ components:
           type: string
           nullable: true
           readOnly: true
+        unread_citations:
+          type: array
+          items:
+            type: string
+          readOnly: true
         handled:
           type: boolean
         citations:
@@ -3690,6 +3695,7 @@ components:
       - question
       - question_id
       - reasons
+      - unread_citations
     RelatedReplays:
       type: object
       properties:
