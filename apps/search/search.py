@@ -24,6 +24,7 @@ from apps.rules.models import Interpretation, RuleArticle, RuleVersion
 from apps.rules.tree import reader
 from apps.search.embeddings import embed
 from apps.search.models import TEXT_CONFIG, Chunk, GlossaryTerm
+from apps.search.rerank import rerank
 
 LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +47,9 @@ NOTE_NUMBER = re.compile(r"\b(frbn|kbzb) {0,2}(\d{1,3})\b")
 APPENDIX_WORD = re.compile(r"^(?:annexe?|appendix|bijlage) ", re.IGNORECASE)
 #: The best hits whose article is also read in the other rulebooks.
 COUNTERPARTS = 3
+#: The fused results the reranker orders, and what it reads of each.
+RERANK_POOL = 30
+RERANK_CHARS = 4000
 
 
 @dataclass
@@ -95,11 +99,15 @@ def _english_terms(question: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def searched_versions() -> list[RuleVersion]:
-    """The active version of each source, in the language closest to French."""
+def searched_versions(language: str | None = None) -> list[RuleVersion]:
+    """The active version of each source, in `language` if it has one, otherwise
+    in the language closest to French."""
+    order = LANGUAGE_ORDER
+    if language in LANGUAGE_ORDER:
+        order = [language, *(lang for lang in LANGUAGE_ORDER if lang != language)]
     chosen: dict[int, RuleVersion] = {}
     versions = RuleVersion.objects.filter(active=True).select_related("source")
-    for version in sorted(versions, key=lambda v: LANGUAGE_ORDER.index(v.language)):
+    for version in sorted(versions, key=lambda v: order.index(v.language)):
         chosen.setdefault(version.source_id, version)
     return list(chosen.values())
 
@@ -203,13 +211,16 @@ def _spellings(number: str) -> list[str]:
     return [f"{word} {rest}" for word in ("Annexe", "Annex", "Appendix", "Bijlage")]
 
 
-def counterparts(hits: list[Hit], top: int = COUNTERPARTS) -> list[Hit]:
+def counterparts(
+    hits: list[Hit], top: int = COUNTERPARTS, language: str | None = None
+) -> list[Hit]:
     """`hits`, each of the `top` first followed by the article that bears its
     number in the other rulebooks searched: FRBN 21.3 and World Aquatics 21.3.
 
     The rulebooks share their numbering, but a question in French mostly finds
-    the French text: without this, the answer could not say where they differ."""
-    versions = searched_versions()
+    the French text: without this, the answer could not say where they differ.
+    `language`: the one `hits` were searched in."""
+    versions = searched_versions(language)
     if len({v.source_id for v in versions}) < 2:
         return hits
     present = {a.pk for h in hits for a in h.articles}
@@ -238,13 +249,17 @@ def search(
     meaning: bool = True,
     asked: Any = None,
     vector: list[float] | None = None,
+    rerank: bool | None = None,
+    language: str | None = None,
 ) -> list[Hit]:
     """`asked`: the chat Message this search serves (its cost goes to it);
-    `vector`: the embedding of `query_text`, if already computed."""
+    `vector`: the embedding of `query_text`, if already computed;
+    `rerank`: let the reranker order the results (default: SEARCH_RERANK);
+    `language`: search the rulebooks in this language where there is one."""
     question = question.replace("\x00", " ")[:MAX_QUESTION].strip()
     if not re.search(r"\w", question):
         return []
-    versions = searched_versions()
+    versions = searched_versions(language)
     if not versions:
         return []
     terms = _english_terms(question)
@@ -281,4 +296,44 @@ def search(
         hits.items(),
         key=lambda kv: (-kv[1].score, kv[1].version.source.priority, kv[0]),
     )
+    if settings.SEARCH_RERANK if rerank is None else rerank:
+        named = set()
+        for pk in rankings[0]:
+            if chunk := chunks.get(pk):
+                owner = chunk.article or chunk.interpretation
+                named.add((type(owner).__name__, owner.pk))
+        ordered = _reranked(question, ordered, named, user, asked)
     return [hit for _, hit in ordered[:limit]]
+
+
+def _passage(hit: Hit) -> str:
+    """What the reranker reads of a hit."""
+    if hit.article:
+        head = f"{hit.article.number} {hit.article.title}".strip()
+        text = f"{head}\n{hit.article.text}"
+    else:
+        assert hit.interpretation is not None
+        text = f"{hit.interpretation.title}\n{hit.interpretation.text}"
+    return text[:RERANK_CHARS]
+
+
+def _reranked(
+    question: str,
+    ordered: list[tuple[tuple[str, int], Hit]],
+    named: set[tuple[str, int]],
+    user: Any,
+    asked: Any,
+) -> list[tuple[tuple[str, int], Hit]]:
+    """The articles the question names first (as fused), then the reranker's
+    order; the fused order if the reranker fails."""
+    first = [kv for kv in ordered if kv[0] in named]
+    pool = [kv for kv in ordered if kv[0] not in named][:RERANK_POOL]
+    if len(pool) < 2:
+        return ordered
+    try:
+        passages = [_passage(hit) for _, hit in pool]
+        order = rerank(question, passages, user=user, asked=asked)
+    except ServiceError as exc:
+        LOGGER.warning("Search without reranking: %s", exc.code)
+        return ordered
+    return first + [pool[i] for i in order]

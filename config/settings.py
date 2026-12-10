@@ -217,18 +217,23 @@ ANTHROPIC_TIMEOUT_SECONDS = int(_env("ANTHROPIC_TIMEOUT_SECONDS", "90"))
 ANSWER_MAX_SECONDS = int(_env("ANSWER_MAX_SECONDS", "180"))
 VOYAGE_API_KEY = _env("VOYAGE_API_KEY")
 VOYAGE_MODEL = _env("VOYAGE_MODEL", "voyage-4-large")
+VOYAGE_RERANK_MODEL = _env("VOYAGE_RERANK_MODEL", "rerank-2.5")
 #: List prices in USD per million tokens: input, output, cache read, cache write
 #: (5-minute). A dated model id takes the price of its name. Check them when the
 #: model changes: anthropic.com/pricing, docs.voyageai.com/docs/pricing.
 AI_PRICES = {
     "claude-opus-5-5": (4, 20, Decimal("0.2"), 5),
     "voyage-4-large": (Decimal("0.12"), 0, 0, 0),
+    "rerank-2.5": (Decimal("0.05"), 0, 0, 0),
 }
 #: When today's AI cost (UTC day, AI_PRICES) crosses this, the superadmins get
 #: one mail that day (apps.ai.alerts); 0 = off.
 AI_DAILY_ALERT_USD = Decimal(_env("AI_DAILY_ALERT_USD", "5"))
 #: Cosine distance beyond which a passage is off topic (set by run_eval).
 SEARCH_MAX_DISTANCE = float(_env("SEARCH_MAX_DISTANCE", "0.75"))
+#: Let Voyage's reranker order the fused results (apps.search.rerank). Off until
+#: run_eval --rerank shows it finds more of the right articles.
+SEARCH_RERANK = _env_bool("SEARCH_RERANK", False)
 #: Carrying an interpretation over (apps.rules.carry): an article of the new
 #: edition at least this similar (cosine, 1 - distance) to an old article that
 #: is missing or rewritten is proposed; at least CARRY_TICK_SIMILARITY, it is

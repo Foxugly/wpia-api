@@ -250,6 +250,19 @@ class Command(BaseCommand):
             help="measure the search alone (its k results)",
         )
         parser.add_argument(
+            "--rerank",
+            action="store_true",
+            help="let the reranker order the results (paid, about $0.0005 a "
+            "question), whatever SEARCH_RERANK says",
+        )
+        parser.add_argument(
+            "--reader-language",
+            dest="reader_language",
+            action="store_true",
+            help="search each question in its own language where a rulebook has "
+            "that edition (instead of French first)",
+        )
+        parser.add_argument(
             "--min-recall",
             type=_share,
             help="fail (exit 1) if the recall of any group is lower (0..1)",
@@ -276,6 +289,10 @@ class Command(BaseCommand):
                 raise CommandError("--answers needs --user, an existing account")
         meaning = not opts["rules"] and bool(settings.VOYAGE_API_KEY)
         as_answer = opts["as_answer"]
+        variant = {
+            "rerank": opts["rerank"] and meaning,
+            "reader_language": opts["reader_language"],
+        }
         if opts["rules"]:
             with transaction.atomic():
                 copy = self._try(opts["rules"])
@@ -287,12 +304,19 @@ class Command(BaseCommand):
                 copy.delete(save=False)
         else:
             self._measure(
-                cases, opts["k"], aliases, meaning=meaning, as_answer=as_answer
+                cases,
+                opts["k"],
+                aliases,
+                meaning=meaning,
+                as_answer=as_answer,
+                **variant,
             )
         for case in cases if user else []:
             case.answer = self._answer(case.question, user)
         table = scores(cases)
-        self._report(cases, table, opts["k"], meaning=meaning, as_answer=as_answer)
+        self._report(
+            cases, table, opts["k"], meaning=meaning, as_answer=as_answer, **variant
+        )
         thresholds = opts["min_recall"], opts["min_mrr"]
         if not table and thresholds != (None, None):
             raise CommandError("No expected article was measured")
@@ -325,12 +349,18 @@ class Command(BaseCommand):
         aliases: dict[str, str],
         meaning: bool,
         as_answer: bool = True,
+        rerank: bool = False,
+        reader_language: bool = False,
     ) -> None:
         versions = searched_versions()
         if not versions:
             raise CommandError("No rules in force")
         by_slug = {v.source.slug: v for v in versions}
         for case in cases:
+            language = case.language if reader_language else None
+            if language:
+                versions = searched_versions(language)
+                by_slug = {v.source.slug: v for v in versions}
             # (key, number) > the number of the article that is read (its rule).
             targets: dict[tuple[str, str], tuple[int, str]] = {}
             for key, numbers in case.expected.items():
@@ -360,10 +390,17 @@ class Command(BaseCommand):
                     vector = searching.embed([text], "query")[0]
                 except ServiceError as exc:
                     raise CommandError(f"Embeddings: {exc.code}") from exc
-            hits = search(case.question, limit=k, meaning=meaning, vector=vector)
+            hits = search(
+                case.question,
+                limit=k,
+                meaning=meaning,
+                vector=vector,
+                rerank=rerank,
+                language=language,
+            )
             if as_answer:
                 # What an answer reads (apps.chat.answer._find): beyond k.
-                hits = counterparts(hits)
+                hits = counterparts(hits, language=language)
             case.hits = len(hits)
             right_hits = set()
             for rank, hit in enumerate(hits, 1):
@@ -416,8 +453,16 @@ class Command(BaseCommand):
         k: int,
         meaning: bool,
         as_answer: bool = True,
+        rerank: bool = False,
+        reader_language: bool = False,
     ) -> None:
         lines = ["# Search evaluation", ""]
+        lines.append(
+            "- Variant: "
+            + ("reranked" if rerank else "fused order")
+            + ", "
+            + ("each question's language" if reader_language else "French first")
+        )
         if as_answer:
             lines.append(
                 f"- Mode: as an answer reads them (the {k} first results, and the "
