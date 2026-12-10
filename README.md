@@ -72,6 +72,17 @@ Par défaut (`--as-answer`), elle mesure ce qu'une réponse lit : les k premiers
 et le même numéro dans les autres règlements (`counterparts`) ; le rapport donne ce mode
 et le nombre de passages lus. `--raw-search` mesure la recherche seule (k résultats).
 
+Deux variantes se mesurent avant d'être mises en service :
+
+- `--rerank` : le reclasseur de Voyage (`VOYAGE_RERANK_MODEL`, `rerank-2.5`) trie les
+  30 premiers résultats fusionnés ; un article cité par son numéro reste en tête ; si
+  Voyage échoue, l'ordre fusionné reste. Environ 0,05 centime par question. En service
+  avec `/wpia/prod/SEARCH_RERANK=true` (défaut `false`), seulement si le rappel progresse.
+- `--reader-language` : chaque question cherche dans l'édition de sa langue quand un
+  règlement l'a (FRBN en néerlandais pour une question en néerlandais), au lieu du
+  français d'abord. Mesure seulement : les réponses cherchent toujours en français
+  d'abord.
+
     manage.py run_eval tests/fixtures/questions-fictif.yaml --rules tests/fixtures/extrait-fictif.md
     manage.py run_eval --min-recall 0.8      # eval/questions.yaml, règlements en vigueur
     manage.py run_eval --from-db             # + les questions ajoutées depuis l'administration
