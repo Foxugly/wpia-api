@@ -566,6 +566,31 @@ paths:
                 items:
                   $ref: '#/components/schemas/Revision'
           description: ''
+  /api/v1/admin/interpretations/{id}/replays/:
+    get:
+      operationId: admin_interpretations_replays
+      description: 'The flagged answers (not covered or reported) this validated interpretation
+        answers, newest first: the open ones citing one of its rules (any edition
+        or language of its source, or a point included in it), it or one of its translations,
+        and the ones it was drafted from, even handled. Each is to replay with `admin/replay/`,
+        one after the other; the cost is estimated from the last replays. 409 interpretation_not_validated.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RelatedReplays'
+          description: ''
   /api/v1/admin/interpretations/{id}/translate/:
     post:
       operationId: admin_interpretations_translate
@@ -3593,6 +3618,86 @@ components:
           default: fr
       required:
       - email
+    RelatedQuestion:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        question_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        question:
+          type: string
+          readOnly: true
+          nullable: true
+        answer:
+          type: string
+          readOnly: true
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReasonsEnum'
+          readOnly: true
+        comment:
+          type: string
+          nullable: true
+          readOnly: true
+        handled:
+          type: boolean
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cited'
+          readOnly: true
+        drafted_from:
+          type: boolean
+          readOnly: true
+      required:
+      - answer
+      - citations
+      - comment
+      - created_at
+      - drafted_from
+      - email
+      - handled
+      - id
+      - question
+      - question_id
+      - reasons
+    RelatedReplays:
+      type: object
+      properties:
+        count:
+          type: integer
+        unit_cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
+          nullable: true
+        estimated_cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,8})?$
+          nullable: true
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedQuestion'
+      required:
+      - count
+      - estimated_cost
+      - questions
+      - unit_cost
     Replay:
       type: object
       properties:

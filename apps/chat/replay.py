@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from django.db.models import Q
+
 from apps.api.errors import ServiceError
 from apps.chat import answer
 from apps.chat.models import Message, MessageCitation
@@ -91,3 +93,31 @@ def replay(reply: Message, user: Any) -> Replayed:
         citations=citations.rows(),
         expected=expected(reply),
     )
+
+
+def related(note: Interpretation) -> tuple[set[int], set[int]]:
+    """The answers replaying would check `note` on: (cited, drafted from).
+
+    Cited: an answer citing one of its rules (the same number in any edition or
+    language of its source, or a point included in it) or itself or one of its
+    translations. Drafted from: the answers it and its translations were drafted
+    from, which only the link tells (a not-covered answer cites nothing)."""
+    numbers = [a.number for a in note.articles.all()]
+    source = note.version.source_id
+    group = (
+        Interpretation.objects.filter(group=note.group)
+        if note.group
+        else Interpretation.objects.filter(pk=note.pk)
+    )
+    by_rule = Q(article__version__source=source) & (
+        Q(article__number__in=numbers) | Q(article__parent__number__in=numbers)
+    )
+    cited = set(
+        MessageCitation.objects.filter(
+            by_rule | Q(interpretation__in=group.values("pk"))
+        ).values_list("message", flat=True)
+    )
+    drafted = set(
+        group.exclude(source_message=None).values_list("source_message", flat=True)
+    )
+    return cited, drafted
