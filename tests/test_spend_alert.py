@@ -90,3 +90,23 @@ def test_zero_turns_it_off(settings) -> None:
     make_admin()
     spend(None, 100)
     assert mail.outbox == []
+
+
+@pytest.mark.parametrize(
+    ("lang", "day"),
+    [
+        ("fr", "1 mai 2030"),
+        ("nl", "1 mei 2030"),
+        ("en", "May 1, 2030"),
+        ("it", "01 Maggio 2030"),
+        ("es", "1 de mayo de 2030"),
+    ],
+)
+def test_the_day_is_written_in_the_admins_language(lang, day) -> None:
+    admin = make_admin()
+    admin.ui_language = lang
+    admin.save(update_fields=["ui_language"])
+    spend(None, 6)
+    body = mail.outbox[0].body
+    assert day in body
+    assert "2030-05-01" not in body

@@ -22,7 +22,8 @@ from django.core.mail import send_mail
 from django.db.models import Sum
 from django.template import Context
 from django.template.loader import get_template
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.formats import date_format
 
 from apps.accounts.emails import _dispatch, _lang
 
@@ -88,7 +89,7 @@ def _notify(
     admins = get_user_model().objects.filter(is_superuser=True, is_active=True)
     for admin in admins:
         context = {
-            "day": day.isoformat(),
+            "day": day,
             "total": f"{total:.2f}",
             "threshold": f"{threshold:.2f}",
             "accounts": accounts,
@@ -99,6 +100,9 @@ def _notify(
 
 
 def _send(context: dict[str, Any], lang: str, email: str) -> None:
+    # The day as the admin's language writes it (« 1 mai 2030 », « May 1, 2030 »).
+    with translation.override(lang):
+        context = {**context, "day": date_format(context["day"], "DATE_FORMAT")}
     text = get_template(f"ai/email/spend.{lang}.txt").template.render(
         Context(context, autoescape=False)
     )
