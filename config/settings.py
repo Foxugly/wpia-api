@@ -234,6 +234,10 @@ SEARCH_MAX_DISTANCE = float(_env("SEARCH_MAX_DISTANCE", "0.75"))
 #: Let Voyage's reranker order the fused results (apps.search.rerank). Off until
 #: run_eval --rerank shows it finds more of the right articles.
 SEARCH_RERANK = _env_bool("SEARCH_RERANK", False)
+#: Search each question in the edition of its language when a rulebook has one
+#: (apps.search.language), instead of French first. Off until run_eval
+#: --reader-language shows it finds more of the right articles.
+SEARCH_READER_LANGUAGE = _env_bool("SEARCH_READER_LANGUAGE", False)
 #: Carrying an interpretation over (apps.rules.carry): an article of the new
 #: edition at least this similar (cosine, 1 - distance) to an old article that
 #: is missing or rewritten is proposed; at least CARRY_TICK_SIMILARITY, it is

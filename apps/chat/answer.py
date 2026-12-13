@@ -23,7 +23,14 @@ from apps.chat import citecheck, quota
 from apps.chat.models import Conversation, Message, MessageCitation
 from apps.chat.passages import Block, Passage, passages
 from apps.rules.models import Interpretation
-from apps.search.search import Hit, counterparts, search, searched_versions
+from apps.search.language import question_language
+from apps.search.search import (
+    LANGUAGE_ORDER,
+    Hit,
+    counterparts,
+    search,
+    searched_versions,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -95,14 +102,33 @@ CACHED_SYSTEM = [
 Event = tuple[str, dict[str, Any]]
 
 
-def _find(question: str, previous: str, user: Any, asked: Message | None) -> list[Hit]:
-    hits = search(question, user=user, asked=asked)
+def reader_language(question: str, previous: str, user: Any) -> str | None:
+    """The edition to search first (SEARCH_READER_LANGUAGE): the question's
+    language, else the one before it, else the reader's UI; None: French first."""
+    if not settings.SEARCH_READER_LANGUAGE:
+        return None
+    if found := question_language(question) or question_language(previous):
+        return found
+    ui = getattr(user, "ui_language", "")
+    return ui if ui in LANGUAGE_ORDER else None
+
+
+def _find(
+    question: str,
+    previous: str,
+    user: Any,
+    asked: Message | None,
+    language: str | None = None,
+) -> list[Hit]:
+    hits = search(question, user=user, asked=asked, language=language)
     if previous:
         # « et pour le gardien ? » only makes sense after the question before it.
         both = f"{question}\n{previous}"
-        hits = hits[:5] + search(both, limit=5, user=user, asked=asked)
+        hits = hits[:5] + search(
+            both, limit=5, user=user, asked=asked, language=language
+        )
     # The same articles in the other rulebook, to say where they differ.
-    return counterparts(hits)
+    return counterparts(hits, language=language)
 
 
 def _normalise(question: str) -> str:
@@ -112,10 +138,11 @@ def _normalise(question: str) -> str:
     return " ".join(text.split())
 
 
-def _state() -> list[str]:
+def _state(language: str | None = None) -> list[str]:
     """Changes whenever what an answer is made of changes: the rules in force (a
-    sub-article included or not), their interpretations, the prompt, the model."""
-    versions = sorted(searched_versions(), key=lambda v: v.pk)
+    sub-article included or not), their interpretations, the prompt, the model;
+    `language`: the editions searched (reader_language)."""
+    versions = sorted(searched_versions(language), key=lambda v: v.pk)
     out = [settings.ANTHROPIC_MODEL, SYSTEM, LANGUAGE_REMINDER]
     for version in versions:
         included = version.articles.filter(included=True).order_by("pk")
@@ -137,9 +164,10 @@ def _state() -> list[str]:
     return out
 
 
-def reuse_key(question: str) -> str:
-    """Two first questions with this key get the same answer."""
-    text = "\n".join([_normalise(question), *_state()])
+def reuse_key(question: str, language: str | None = None) -> str:
+    """Two first questions with this key get the same answer (`language`: the
+    editions searched, reader_language)."""
+    text = "\n".join([_normalise(question), *_state(language)])
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -323,7 +351,8 @@ def ask(
     try:
         yield "start", {"conversation": conversation.pk}
         # A first question only: a follow-up depends on what came before.
-        key = "" if earlier else reuse_key(question)
+        language = reader_language(question, previous, user)
+        key = "" if earlier else reuse_key(question, language)
         if key and (original := _reusable(key)):
             # No call: still a question of the day (apps.chat.quota). Word by word,
             # as Claude writes: the reader must not learn someone else asked it.
@@ -333,7 +362,7 @@ def ask(
             answered = _copy(conversation, original, key)
             yield "done", {"message": answered.pk}
             return
-        read = passages(_find(question, previous, user, asked))
+        read = passages(_find(question, previous, user, asked, language))
         citations = _Citations(read)
         source = (
             _write(read, earlier, question, user, citations, asked)

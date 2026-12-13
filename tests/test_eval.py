@@ -319,3 +319,27 @@ def test_each_question_in_its_language_on_demand(version, questions) -> None:
     report = run(file, "--reader-language")
     assert "- Variant: fused order, each question's language" in report
     assert "frbn 2.1 at rank" in report and "missed" not in report
+
+
+def test_a_national_provision_is_expected_under_either_name(version, questions):
+    from apps.rules.services import activate, import_rules
+    from tests.test_answer import RULES
+
+    frbn = RuleSource.objects.create(slug="frbn", name="FRBN", priority=200)
+    notes = {"fr": "FRBN 1.- En Belgique, blanc.", "nl": "KBZB 1.- In Belgie, wit."}
+    for language, note in notes.items():
+        data = RULES.replace("1.1.2 rigid.", f"1.1.2 rigid.\n\n{note}")
+        activate(
+            import_rules(
+                frbn,
+                edition="2031",
+                language=language,
+                data=data.encode(),
+                name=f"{language}.md",
+            ).version
+        )
+    file = questions(
+        "- {question: kbzb 1, language: nl, articles: {frbn: ['FRBN 1']}}\n"
+    )
+    report = run(file, "--reader-language")
+    assert "frbn FRBN 1 at rank" in report and "unknown" not in report

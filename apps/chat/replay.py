@@ -73,7 +73,8 @@ def replay(reply: Message, user: Any) -> Replayed:
         ).order_by("-pk")[: answer.HISTORY]
     )[::-1]
     previous = next((m.text for m in earlier[::-1] if m.role == Message.USER), "")
-    read = passages(answer._find(asked.text, previous, user, None))
+    language = answer.reader_language(asked.text, previous, user)
+    read = passages(answer._find(asked.text, previous, user, None, language))
     citations = answer._Citations(read)
     if read:
         text = "".join(
