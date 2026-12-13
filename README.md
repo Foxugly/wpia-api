@@ -80,8 +80,12 @@ Deux variantes se mesurent avant d'être mises en service :
   avec `/wpia/prod/SEARCH_RERANK=true` (défaut `false`), seulement si le rappel progresse.
 - `--reader-language` : chaque question cherche dans l'édition de sa langue quand un
   règlement l'a (FRBN en néerlandais pour une question en néerlandais), au lieu du
-  français d'abord. Mesure seulement : les réponses cherchent toujours en français
-  d'abord.
+  français d'abord. En service avec `/wpia/prod/SEARCH_READER_LANGUAGE=true` (défaut
+  `false`) : la langue est lue dans les petits mots de la question
+  (`apps/search/language.py`), sinon dans la question d'avant, sinon dans la langue
+  de l'interface ; une réponse n'est réutilisée que pour la même édition. Une
+  disposition belge s'écrit « FRBN n » en français et « KBZB n » en néerlandais :
+  la recherche par numéro et `run_eval` acceptent les deux.
 
     manage.py run_eval tests/fixtures/questions-fictif.yaml --rules tests/fixtures/extrait-fictif.md
     manage.py run_eval --min-recall 0.8      # eval/questions.yaml, règlements en vigueur

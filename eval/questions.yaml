@@ -6,7 +6,8 @@
 #
 # articles: for each source (its slug in the database; --source KEY=SLUG maps another
 # slug), every article a good answer needs. The FRBN numbers are those of its French
-# edition, the one searched when both are active. A point read as part of its rule
+# edition, the one searched when both are active (« FRBN 16 » also finds « KBZB 16 »
+# in the Dutch edition, with --reader-language). A point read as part of its rule
 # (2.2.2.1 within 2.2.2) counts as found when its rule is. A source left out: no
 # expectation there (the FRBN strikes some World Aquatics articles).
 # articles: {} = out of scope, the rules do not answer.

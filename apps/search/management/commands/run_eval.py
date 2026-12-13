@@ -33,6 +33,7 @@ from apps.search.models import Chunk, EvalCase
 from apps.search.search import (
     Hit,
     counterparts,
+    national_spellings,
     query_text,
     search,
     searched_versions,
@@ -373,7 +374,9 @@ class Command(BaseCommand):
                     continue
                 for number in numbers:
                     article = (
-                        RuleArticle.objects.filter(version__in=chosen, number=number)
+                        RuleArticle.objects.filter(
+                            version__in=chosen, number__in=national_spellings(number)
+                        )
                         .select_related("parent")
                         .first()
                     )

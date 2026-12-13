@@ -179,7 +179,8 @@ def _by_number(question: str, versions: list[RuleVersion]) -> list[int]:
     """The articles the question names."""
     folded = _fold(question)
     numbers = [a or b for a, b in ARTICLE_NUMBER.findall(folded)][:10]
-    patterns = [rf"^{n} {i}$" for n, i in NOTE_NUMBER.findall(folded)[:10]]
+    # FRBN 16 in French is KBZB 16 in Dutch: either name finds it.
+    patterns = [rf"^(frbn|kbzb) {i}$" for _, i in NOTE_NUMBER.findall(folded)[:10]]
     if appendices := APPENDIX_NUMBER.findall(folded)[:5]:
         # « annexe 3, article 1.1 » is not article 1.1.
         for appendix in appendices:
@@ -209,6 +210,13 @@ def _spellings(number: str) -> list[str]:
         return [number]
     rest = number[match.end() :]
     return [f"{word} {rest}" for word in ("Annexe", "Annex", "Appendix", "Bijlage")]
+
+
+def national_spellings(number: str) -> list[str]:
+    """« FRBN 16 » is « KBZB 16 » in the Dutch edition of the same rulebook."""
+    if match := re.fullmatch(r"(?:FRBN|KBZB) (\d{1,3})", number):
+        return [f"FRBN {match[1]}", f"KBZB {match[1]}"]
+    return [number]
 
 
 def counterparts(
