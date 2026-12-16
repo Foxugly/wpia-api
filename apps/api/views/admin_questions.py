@@ -37,6 +37,7 @@ REASONS = [NOT_COVERED, FEEDBACK, CITATION_UNREAD]
 #: Some article named was not read.
 UNREAD = ~Q(unread_citations=[])
 BOOLEANS = {"true": True, "false": False}
+COMMENT_MAX = Feedback._meta.get_field("comment").max_length
 
 
 def _gaps() -> QuerySet[Message]:
@@ -78,8 +79,15 @@ class QuestionGapSerializer(serializers.ModelSerializer[Message]):
     email = serializers.EmailField(source="conversation.user.email", read_only=True)
     answer = serializers.CharField(source="text", read_only=True)
     reasons = serializers.SerializerMethodField()
-    #: The reporter's comment; null when the answer was not reported.
-    comment = serializers.SerializerMethodField()
+    #: The reporter's comment; null when the answer was not reported. The
+    #: superadmin may replace it (a report only: 400 not_reported otherwise).
+    comment = serializers.CharField(
+        source="feedback.comment",
+        max_length=COMMENT_MAX,
+        allow_blank=True,
+        allow_null=True,
+        required=False,
+    )
     #: The article numbers named but not read (reason `citation_unread`).
     unread_citations = serializers.ListField(
         child=serializers.CharField(), read_only=True
@@ -115,17 +123,24 @@ class QuestionGapSerializer(serializers.ModelSerializer[Message]):
             out.append(CITATION_UNREAD)
         return out
 
-    @extend_schema_field(serializers.CharField(allow_null=True))
-    def get_comment(self, message: Message) -> str | None:
-        feedback = _feedback(message)
-        return feedback.comment if feedback else None
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if "feedback" in attrs:
+            if attrs["feedback"]["comment"] is None:
+                raise serializers.ValidationError({"comment": "May not be null."})
+            if self.instance is not None and _feedback(self.instance) is None:
+                raise ServiceError("not_reported", "Nobody reported this answer.")
+        return attrs
 
     def update(self, message: Message, validated_data: dict[str, Any]) -> Message:
-        handled = validated_data["is_handled"]
         with transaction.atomic():
-            message.handled = handled
-            message.save(update_fields=["handled"])
-            Feedback.objects.filter(message=message).update(handled=handled)
+            if "is_handled" in validated_data:
+                handled = validated_data["is_handled"]
+                message.handled = handled
+                message.save(update_fields=["handled"])
+                Feedback.objects.filter(message=message).update(handled=handled)
+            if "feedback" in validated_data:
+                comment = validated_data["feedback"]["comment"]
+                Feedback.objects.filter(message=message).update(comment=comment)
         return _gaps().get(pk=message.pk)
 
 
@@ -176,7 +191,8 @@ class QuestionGapListView(SuperadminView, generics.ListAPIView[Message]):
 
 
 class QuestionGapDetailView(SuperadminView, generics.UpdateAPIView[Message]):
-    """Mark a row handled (its report too), or not."""
+    """Mark a row handled (its report too), or not; replace its report's
+    comment (400 not_reported when nobody reported it)."""
 
     http_method_names = ["patch", "options"]
     serializer_class = QuestionGapSerializer
