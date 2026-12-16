@@ -132,3 +132,54 @@ def test_an_answer_citing_unread_articles_is_listed(admin, rows) -> None:
     response = admin.patch(f"{API}{flagged.pk}/", {"handled": True}, format="json")
     assert response.status_code == 200
     assert _questions(admin, handled="true") == ["fine?"]
+
+
+def test_the_superadmin_edits_the_comment_of_a_report(admin, rows) -> None:
+    wrong = rows["wrong"]
+    response = admin.patch(
+        f"{API}{wrong.pk}/", {"comment": "  Penalty case missing.  "}, format="json"
+    )
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["comment"] == "Penalty case missing."
+    # The state is left as it was.
+    assert body["handled"] is False
+    report = Feedback.objects.get(message=wrong)
+    assert (report.comment, report.handled) == ("Penalty case missing.", False)
+    # Emptied: a report without a comment.
+    response = admin.patch(f"{API}{wrong.pk}/", {"comment": ""}, format="json")
+    assert response.status_code == 200, response.content
+    assert Feedback.objects.get(message=wrong).comment == ""
+
+
+def test_the_comment_and_the_state_together(admin, rows) -> None:
+    both = rows["both"]
+    response = admin.patch(
+        f"{API}{both.pk}/", {"comment": "Seen", "handled": True}, format="json"
+    )
+    assert response.status_code == 200, response.content
+    assert (response.json()["comment"], response.json()["handled"]) == ("Seen", True)
+    report = Feedback.objects.get(message=both)
+    assert (report.comment, report.handled) == ("Seen", True)
+
+
+def test_no_comment_on_an_answer_nobody_reported(admin, rows) -> None:
+    gap = rows["gap"]
+    response = admin.patch(f"{API}{gap.pk}/", {"comment": "x"}, format="json")
+    assert response.status_code == 400
+    assert response.json()["code"] == "not_reported"
+    assert not Feedback.objects.filter(message=gap).exists()
+    assert Message.objects.get(pk=gap.pk).handled is False
+
+
+def test_the_comment_is_checked(admin, rows) -> None:
+    wrong = rows["wrong"]
+    too_long = admin.patch(f"{API}{wrong.pk}/", {"comment": "x" * 2001}, format="json")
+    assert too_long.status_code == 400
+    null = admin.patch(f"{API}{wrong.pk}/", {"comment": None}, format="json")
+    assert null.status_code == 400
+    assert Feedback.objects.get(message=wrong).comment == "Faux"
+    player = client_for(make_user("other@x.be"))
+    response = player.patch(f"{API}{wrong.pk}/", {"comment": "x"}, format="json")
+    assert response.status_code == 403
+    assert Feedback.objects.get(message=wrong).comment == "Faux"

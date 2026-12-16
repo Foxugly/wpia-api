@@ -863,7 +863,9 @@ paths:
   /api/v1/admin/questions/{id}/:
     patch:
       operationId: admin_questions_partial_update
-      description: Mark a row handled (its report too), or not.
+      description: |-
+        Mark a row handled (its report too), or not; replace its report's
+        comment (400 not_reported when nobody reported it).
       parameters:
       - in: path
         name: id
@@ -3349,7 +3351,7 @@ components:
         comment:
           type: string
           nullable: true
-          readOnly: true
+          maxLength: 2000
         unread_citations:
           type: array
           items:
@@ -3576,7 +3578,7 @@ components:
         comment:
           type: string
           nullable: true
-          readOnly: true
+          maxLength: 2000
         unread_citations:
           type: array
           items:
@@ -3592,7 +3594,6 @@ components:
       required:
       - answer
       - citations
-      - comment
       - created_at
       - email
       - handled
@@ -3667,7 +3668,7 @@ components:
         comment:
           type: string
           nullable: true
-          readOnly: true
+          maxLength: 2000
         unread_citations:
           type: array
           items:
@@ -3686,7 +3687,6 @@ components:
       required:
       - answer
       - citations
-      - comment
       - created_at
       - drafted_from
       - email
